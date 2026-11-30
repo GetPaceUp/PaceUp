@@ -460,3 +460,18 @@ test("bike type and ride style: cycling only, cleared when the type changes", as
   assert.equal((await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, category: "cycling", bike_type: "unicycle" } })).statusCode, 400);
   assert.ok(code);
 });
+
+test("destination: optional place with its own pin; clearing it clears the pin", async () => {
+  const created = await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, destination: "  Damdama Lake ", destination_map_url: "https://maps.app.goo.gl/d" } });
+  assert.equal(created.statusCode, 201, created.body);
+  const { id } = created.json().ride;
+  assert.equal(created.json().ride.destination, "Damdama Lake");
+  assert.equal(created.json().ride.destination_map_url, "https://maps.app.goo.gl/d");
+  assert.equal((await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, destination: "Lake", destination_map_url: "javascript:alert(1)" } })).statusCode, 400);
+  const cleared = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { destination: "" } });
+  assert.equal(cleared.json().ride.destination, null);
+  assert.equal(cleared.json().ride.destination_map_url, null);
+  // A pin with no destination isn't kept.
+  const pinOnly = await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, destination_map_url: "https://maps.app.goo.gl/d" } });
+  assert.equal(pinOnly.json().ride.destination_map_url, null);
+});

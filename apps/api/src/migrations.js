@@ -843,6 +843,17 @@ export const migrations = [
         ALTER TABLE rides ADD COLUMN ride_style TEXT;
       `);
     }
+  },
+  {
+    id: 36,
+    name: "ride_destination",
+    up(db) {
+      // Optional: where the activity ends up, with its own map pin. Blank = back to the start.
+      db.exec(`
+        ALTER TABLE rides ADD COLUMN destination TEXT;
+        ALTER TABLE rides ADD COLUMN destination_map_url TEXT;
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {
