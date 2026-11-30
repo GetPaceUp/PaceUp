@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { startPinUrl, mapPreview } from "../src/whatsapp/map-preview.js";
 
-const post = (start, dest = "https://maps.app.goo.gl/dest") => ["🚴 *New ride: Loop*", "Thu 3 Dec", "📍 Xavier's · 5:45 AM", ...(start ? [`🗺️ ${start}`] : []), "🏁 Destination: Lake", `🗺️ ${dest}`, "", "👇 *Tap the link to join.*", "https://getpaceup.com/r/abc"].join("\n");
+const post = (start, dest = "https://maps.app.goo.gl/dest") => ["🚴 *New ride: Loop*", "Thu 3 Dec", "📍 Xavier's · 5:45 AM", ...(start ? [`🗺️ ${start}`] : []), "⭐ Destination: Lake", `🗺️ ${dest}`, "", "👇 *Tap the link to join.*", "https://getpaceup.com/r/abc"].join("\n");
 
 test("only the starting point's Google Maps pin gets a preview", () => {
   assert.equal(startPinUrl(post("https://maps.app.goo.gl/start")), "https://maps.app.goo.gl/start");

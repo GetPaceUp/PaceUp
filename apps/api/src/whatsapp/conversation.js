@@ -133,7 +133,7 @@ function summary(draft) {
     lines.push(`📍 Midway: ${draft.midway}${at ? ` · ${clock(at)}` : ""}`);
     if (draft.map_url_2) lines.push(`🗺️ ${draft.map_url_2}`);
   }
-  if (draft.destination) lines.push(`🏁 Destination: ${draft.destination}`, ...(draft.destination_map_url ? [`🗺️ ${draft.destination_map_url}`] : []));
+  if (draft.destination) lines.push(`⭐ Destination: ${draft.destination}`, ...(draft.destination_map_url ? [`🗺️ ${draft.destination_map_url}`] : []));
   if (draft.distance_km) lines.push(`📏 ${draft.distance_km} km`);
   if (draft.pace) lines.push(`⏱️ ${draft.pace}`);
   if (draft.capacity) lines.push(`👥 ${draft.capacity} spots`);

@@ -49,7 +49,7 @@ const localTime = (iso) => { const d = new Date(iso); return `${pad(d.getHours()
 export function shareText(ride) {
   const details = [ride.distance_km ? `${ride.distance_km} km` : null, paceText(ride.pace, ride.category), ride.capacity ? `${ride.capacity} spots` : null].filter(Boolean).join(" · ");
   const lines = [`${cat(ride).emoji} *${ride.title}*`, when(ride.starts_at), `📍 ${ride.meeting_point}`];
-  if (ride.destination) lines.push(`🏁 Destination: ${ride.destination}`);
+  if (ride.destination) lines.push(`⭐ Destination: ${ride.destination}`);
   if (details) lines.push(details);
   if (bikeText(ride)) lines.push(`🚲 ${bikeText(ride)}`);
   lines.push("", "Tap to say you're in:", rideUrl(ride.code));
@@ -245,7 +245,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
             <p className="panel-copy">For people who join on the way. <button type="button" className="text-button" onClick={() => { setShowMid(false); setForm((f) => ({ ...f, mid_point: "", mid_time: "", mid_map: "" })); }}>Remove</button></p>
           </div>
         : <><div className="add-midway-row"><button type="button" className="text-button add-midway" data-hint="midway" onClick={() => setShowMid(true)}>+ Add a midway meeting point</button><Info id="midway" hint={hint} setHint={setHint} /></div><HintText id="midway" hint={hint} /></>}
-      <label htmlFor="a-dest">Destination <span className="optional">(optional)</span></label><input id="a-dest" value={form.dest} onChange={set("dest")} placeholder="Where you finish, if not the start" maxLength={200} />
+      <label htmlFor="a-dest">Destination <span className="optional">(optional)</span></label><input id="a-dest" value={form.dest} onChange={set("dest")} placeholder="The highlight, e.g. Damdama Lake" maxLength={200} />
       {dest && <input aria-label="Destination map link" type="url" value={form.dest_map} onChange={set("dest_map")} placeholder="Destination Google Maps link (optional)" maxLength={500} pattern="https://.*" />}
       <div className="two-col">
         <div><label htmlFor="a-km">Distance (km)</label><input id="a-km" data-hint="distance" type="number" min="0" max="1000" step="0.1" inputMode="decimal" placeholder="e.g. 40" value={form.distance_km} onChange={set("distance_km")} /></div>

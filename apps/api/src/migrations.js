@@ -848,7 +848,7 @@ export const migrations = [
     id: 36,
     name: "ride_destination",
     up(db) {
-      // Optional: where the activity ends up, with its own map pin. Blank = back to the start.
+      // Optional: the highlight of the activity (often the U-turn point), with its own map pin.
       db.exec(`
         ALTER TABLE rides ADD COLUMN destination TEXT;
         ALTER TABLE rides ADD COLUMN destination_map_url TEXT;

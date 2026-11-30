@@ -62,8 +62,8 @@ function body(ride) {
   const lines = ride.meeting_point_2
     ? [dayText(ride.starts_at), `📍 ${pointLabel(ride, 1)}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : []), `📍 ${pointLabel(ride, 2)}`, ...(ride.map_url_2 ? [`🗺️ ${ride.map_url_2}`] : [])]
     : [whenText(ride.starts_at), `📍 ${ride.meeting_point}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : [])];
-  // Where it ends up. Blank means back to the start, so nothing shows.
-  if (ride.destination) lines.push(`🏁 Destination: ${ride.destination}`, ...(ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : []));
+  // The highlight (often the U-turn point), after the meeting points so the start pin stays the first link.
+  if (ride.destination) lines.push(`⭐ Destination: ${ride.destination}`, ...(ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : []));
   if (details(ride)) lines.push(details(ride));
   if (bikeLine(ride)) lines.push(bikeLine(ride));
   // The club organises; the admin who created it leads.

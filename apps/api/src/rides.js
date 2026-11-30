@@ -224,7 +224,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       const merged = checkMidway({ ...ride, ...changes });
       for (const k of ["meeting_point_2", "meeting_at_2", "map_url_2"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
     }
-    // No destination (back to the start): no pin either.
+    // No destination: no pin either.
     if ("destination" in changes && !changes.destination) changes.destination_map_url = null;
     else if ("destination_map_url" in changes && !(changes.destination ?? ride.destination)) delete changes.destination_map_url;
     if (input.status && input.status !== ride.status) {
