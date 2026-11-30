@@ -843,6 +843,14 @@ export const migrations = [
         ALTER TABLE rides ADD COLUMN ride_style TEXT;
       `);
     }
+  },
+  {
+    id: 37,
+    name: "ride_cancel_reason",
+    up(db) {
+      // Optional short reason the Lead gives when cancelling; shown on the activity page and in the WhatsApp post.
+      db.exec("ALTER TABLE rides ADD COLUMN cancel_reason TEXT");
+    }
   }
 ];
 export function pendingMigrations(db) {
