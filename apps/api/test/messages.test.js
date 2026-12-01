@@ -51,10 +51,9 @@ test("a cycling post shows bike and ride style on one line; other types never do
   assert.doesNotMatch(ridePublishedText({ ...plain, bike_type: null, ride_style: null }, []), /🚲/);
 });
 
-test("a destination shows after the meeting points with its own pin; blank shows nothing", () => {
+test("the destination pin sits right under the title, no label; no pin shows nothing", () => {
   const text = ridePublishedText({ ...ride, destination: "Damdama Lake", destination_map_url: "https://maps.app.goo.gl/c" }, []);
-  assert.match(text, /📍 Tulip Chowk · 6:00 AM\n🗺️ https:\/\/maps\.app\.goo\.gl\/b\n⭐ Destination: Damdama Lake\n🗺️ https:\/\/maps\.app\.goo\.gl\/c\n35 km\n/);
-  const noPin = ridePublishedText({ ...ride, meeting_point_2: null, destination: "Damdama Lake" }, []);
-  assert.match(noPin, /🗺️ https:\/\/maps\.app\.goo\.gl\/a\n⭐ Destination: Damdama Lake\n35 km\n/);
-  assert.doesNotMatch(ridePublishedText(ride, []), /Destination/);
+  assert.match(text, /^🚴 \*New ride: Pathways ride\*\n🗺️ https:\/\/maps\.app\.goo\.gl\/c\nSat 21 Nov\n📍 Xavier's/);
+  assert.doesNotMatch(text, /Destination|Damdama/);
+  assert.doesNotMatch(ridePublishedText({ ...ride, destination: "Damdama Lake" }, []), /Damdama/);
 });
