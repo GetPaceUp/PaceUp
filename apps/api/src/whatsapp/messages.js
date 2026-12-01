@@ -59,11 +59,12 @@ export const pointLabel = (ride, n) => n === 2 ? `${ride.meeting_point_2} · ${t
 
 function body(ride) {
   // With a midway point, each point carries its own time.
-  const lines = ride.meeting_point_2
+  // The highlight (often the U-turn point) comes first, right under the title: its pin is the post's
+  // first link, so the map card shows the destination. No destination: the start pin leads instead.
+  const lines = ride.destination ? [`⭐ Destination: ${ride.destination}`, ...(ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : [])] : [];
+  lines.push(...(ride.meeting_point_2
     ? [dayText(ride.starts_at), `📍 ${pointLabel(ride, 1)}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : []), `📍 ${pointLabel(ride, 2)}`, ...(ride.map_url_2 ? [`🗺️ ${ride.map_url_2}`] : [])]
-    : [whenText(ride.starts_at), `📍 ${ride.meeting_point}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : [])];
-  // The highlight (often the U-turn point), after the meeting points so the start pin stays the first link.
-  if (ride.destination) lines.push(`⭐ Destination: ${ride.destination}`, ...(ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : []));
+    : [whenText(ride.starts_at), `📍 ${ride.meeting_point}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : [])]));
   if (details(ride)) lines.push(details(ride));
   if (bikeLine(ride)) lines.push(bikeLine(ride));
   // The club organises; the admin who created it leads.

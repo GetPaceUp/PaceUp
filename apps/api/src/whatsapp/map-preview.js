@@ -1,14 +1,15 @@
 // The map preview on a WhatsApp post. WhatsApp shows a preview only when the SENDER attaches one,
-// so we build it here: the starting point's Google Maps pin becomes a small map card at the top of
-// the post. Only that pin (the 🗺️ line right under the first 📍 line), never the join link or the
-// destination. Any failure just sends the post without a preview.
+// so we build it here: the destination's Google Maps pin (else the starting point's) becomes a small
+// map card at the top of the post. Never the join link. Any failure just sends the post without one.
 const MAP_HOSTS = /^(maps\.app\.goo\.gl|goo\.gl|maps\.google\.[a-z.]+|(www\.)?google\.[a-z.]+)$/i;
 const TIMEOUT_MS = 4000;
 
-/** The starting point's map link in a post, or null. */
-export function startPinUrl(text) {
+/** The map link the card shows: the destination's pin, else the starting point's; or null. */
+export function cardPinUrl(text) {
   const lines = String(text || "").split("\n");
-  const first = lines.findIndex((l) => l.startsWith("📍"));
+  const dest = lines.findIndex((l) => l.startsWith("⭐ Destination"));
+  const destPin = dest >= 0 && /^🗺️\s*https:\/\//u.test(lines[dest + 1] || "");
+  const first = destPin ? dest : lines.findIndex((l) => l.startsWith("📍"));
   if (first < 0) return null;
   const m = /^🗺️\s*(https:\/\/\S+)/u.exec(lines[first + 1] || "");
   if (!m) return null;
@@ -44,7 +45,7 @@ async function get(fetchImpl, url, accept) {
  * fetchImpl and toJpeg are swappable for tests.
  */
 export async function mapPreview(text, { fetchImpl = fetch, toJpeg = defaultJpeg, log = () => {} } = {}) {
-  const url = startPinUrl(text);
+  const url = cardPinUrl(text);
   if (!url) return undefined;
   try {
     const page = await get(fetchImpl, url, "text/html");

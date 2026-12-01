@@ -48,8 +48,7 @@ const localTime = (iso) => { const d = new Date(iso); return `${pad(d.getHours()
 
 export function shareText(ride) {
   const details = [ride.distance_km ? `${ride.distance_km} km` : null, paceText(ride.pace, ride.category), ride.capacity ? `${ride.capacity} spots` : null].filter(Boolean).join(" · ");
-  const lines = [`${cat(ride).emoji} *${ride.title}*`, when(ride.starts_at), `📍 ${ride.meeting_point}`];
-  if (ride.destination) lines.push(`⭐ Destination: ${ride.destination}`);
+  const lines = [`${cat(ride).emoji} *${ride.title}*`, ...(ride.destination ? [`⭐ Destination: ${ride.destination}`] : []), when(ride.starts_at), `📍 ${ride.meeting_point}`];
   if (details) lines.push(details);
   if (bikeText(ride)) lines.push(`🚲 ${bikeText(ride)}`);
   lines.push("", "Tap to say you're in:", rideUrl(ride.code));
