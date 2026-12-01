@@ -1,6 +1,6 @@
 // Baileys (unofficial WhatsApp Web protocol) implementation of the adapter.
 import { rmSync, mkdirSync } from "node:fs";
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } from "baileys";
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion } from "baileys";
 import pino from "pino";
 import { phoneFromJid, lidFromJid } from "./contacts.js";
 import { mapPreview } from "./map-preview.js";
@@ -15,13 +15,29 @@ for (const level of ["info", "warn", "log"]) {
   console[level] = (...args) => { if (typeof args[0] === "string" && SIGNAL_NOISE.test(args[0])) return; original(...args); };
 }
 
+// WhatsApp refuses ("Connection Failure", 405) a client that reports an old WhatsApp Web version.
+// Baileys' own pinned version goes stale between releases, so ask WhatsApp Web for its current one,
+// fall back to the Baileys repo, then to the library default. Cached for 6 hours; a 405 refetches.
+const VERSION_TTL_MS = 6 * 60 * 60 * 1000;
+let cachedVersion = null;
+export async function currentWaVersion({ fresh = false, fetchWeb = fetchLatestWaWebVersion, fetchBaileys = fetchLatestBaileysVersion, now = Date.now() } = {}) {
+  if (!fresh && cachedVersion && now - cachedVersion.at < VERSION_TTL_MS) return cachedVersion.version;
+  for (const fetcher of [fetchWeb, fetchBaileys]) {
+    try {
+      const { version, isLatest } = await fetcher();
+      if (isLatest && Array.isArray(version)) { cachedVersion = { version, at: now }; return version; }
+    } catch { /* try the next source */ }
+  }
+  return undefined; // the library default
+}
+export function forgetWaVersion() { cachedVersion = null; }
+
 export const baileysAdapter = {
   name: "baileys",
   async connect(clubId, { authDir, pairingPhone = null, onQr, onPairingCode = () => {}, onOpen, onClose, onGroupsChanged = () => {}, onMessage = () => {}, onContacts = () => {} }) {
     mkdirSync(authDir, { recursive: true, mode: 0o700 });
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    let version;
-    try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* use the library default */ }
+    const version = await currentWaVersion();
     const sentByUs = new Set();
     const bare = (jid) => String(jid || "").replace(/:\d+@/, "@");
     const isSelfChat = (jid) => [sock.user?.id, sock.user?.lid].filter(Boolean).map(bare).includes(bare(jid));
@@ -92,7 +108,10 @@ export const baileysAdapter = {
       if (update.connection === "close" && !closed) {
         closed = true;
         const code = update.lastDisconnect?.error?.output?.statusCode;
-        onClose({ loggedOut: code === DisconnectReason.loggedOut, restartRequired: code === DisconnectReason.restartRequired, error: update.lastDisconnect?.error?.message || `closed (${code})` });
+        if (code === 405) forgetWaVersion(); // WhatsApp wants a newer version: refetch before the retry
+        const message = update.lastDisconnect?.error?.message;
+        // Keep WhatsApp's code with the message, so the club's WhatsApp panel shows why it closed.
+        onClose({ loggedOut: code === DisconnectReason.loggedOut, restartRequired: code === DisconnectReason.restartRequired, error: message ? (code ? `${message} (${code})` : message) : `closed (${code})` });
       }
     });
     return {
