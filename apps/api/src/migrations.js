@@ -933,6 +933,16 @@ export const migrations = [
         CREATE UNIQUE INDEX idx_outbox_one_pending_list ON outbox(ride_id) WHERE kind = 'rider_list' AND status = 'pending';
       `);
     }
+  },
+  {
+    id: 40,
+    name: "ride_variant",
+    up(db) {
+      // One per-type choice: running surface (road, trail, track), hiking difficulty (easy, moderate, hard),
+      // swimming water (pool, open_water). Null for other types.
+      db.exec("ALTER TABLE rides ADD COLUMN variant TEXT;");
+      db.exec("UPDATE rides SET variant = 'pool' WHERE category = 'swimming'");
+    }
   }
 ];
 export function pendingMigrations(db) {

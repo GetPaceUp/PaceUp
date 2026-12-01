@@ -38,11 +38,26 @@ export function paceText(pace, category) {
 
 const BIKE = { mtb_hybrid: "MTB/Hybrid", mtb: "MTB only", road: "Road bike", any: "Any bike" };
 const STYLE = { no_drop: "No-drop", racing: "Racing", drafting: "Drafting", trails: "Trails" };
-/** The last lines of every cycling post. */
 export const CYCLING_NOTE = "*Note: Helmets, spare tube, front and back lights compulsory. Hydration, nutrition and some cash suggested.*";
-/** "🚲 Road bike · No-drop": cycling only, either part may be missing. */
+// The last line of every post: a short safety note for the activity type (none for "other").
+const NOTE = {
+  cycling: CYCLING_NOTE,
+  running: "*Note: Carry water. Wear something bright or reflective in the dark.*",
+  hiking: "*Note: Shoes with good grip, 2 litres of water and snacks compulsory. Stay with the group.*",
+  swimming: "*Note: Swim cap and goggles compulsory.*",
+  open_water: "*Note: Bright swim cap and tow float compulsory. Never swim alone.*",
+  triathlon: "*Note: Helmet compulsory on the bike. Bright swim cap and tow float in open water. Hydration and nutrition suggested.*"
+};
+export const safetyNote = (ride) => (ride.category === "swimming" && ride.variant === "open_water" ? NOTE.open_water : NOTE[ride.category] || null);
+// Running surface, hiking level, swimming water.
+const VARIANT = {
+  running: { road: "👟 Road", trail: "👟 Trail", track: "👟 Track" },
+  hiking: { easy: "⛰️ Level: Easy", moderate: "⛰️ Level: Moderate", hard: "⛰️ Level: Hard" },
+  swimming: { pool: "💧 Pool", open_water: "🌊 Open water" }
+};
+/** "🚲 Road bike · No-drop" for cycling (either part may be missing); "👟 Trail", "⛰️ Level: Hard", "🌊 Open water" for others. */
 export function bikeLine(ride) {
-  if (ride.category !== "cycling") return null;
+  if (ride.category !== "cycling") return VARIANT[ride.category]?.[ride.variant] || null;
   const parts = [BIKE[ride.bike_type], STYLE[ride.ride_style]].filter(Boolean);
   return parts.length ? `🚲 ${parts.join(" · ")}` : null;
 }
@@ -107,7 +122,7 @@ function post(header, ride, riders, previous, cta) {
   const list = going(ride, riders, previous);
   // Join link before the list, so it stays near the top however long the list gets.
   return [header, ...body(ride), "", list.full ? "👇 *Full. Tap the link to grab a spot if someone drops out.*" : cta, rideLink(ride), ...list.lines,
-    "", "No need to copy/paste this list, it updates itself.", ...(ride.category === "cycling" ? ["", CYCLING_NOTE] : [])].join("\n");
+    "", "No need to copy/paste this list, it updates itself.", ...(safetyNote(ride) ? ["", safetyNote(ride)] : [])].join("\n");
 }
 
 export function ridePublishedText(ride, riders = []) {
