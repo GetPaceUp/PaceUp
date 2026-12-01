@@ -279,9 +279,12 @@ export class WhatsAppWorker {
       handled.add(item.club_id);
       const built = this.buildText(item);
       if (built.skip) { this.finish(item, "skipped", built.skip); handled.delete(item.club_id); continue; }
+      // An activity posts only in its own group, never the club default: two activities can run in two
+      // groups at once. If its group is gone, its posts are dropped rather than sent somewhere else.
+      const own = item.ride_id && item.kind !== "test" ? db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid : null;
+      if (own && !clubGroups(conn).some((g) => g.jid === own)) { this.finish(item, "skipped", "the activity's group is no longer linked"); handled.delete(item.club_id); continue; }
+      const target = own || conn.group_jid;
       try {
-        const own = item.ride_id && item.kind !== "test" ? db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid : null;
-        const target = own && clubGroups(conn).some((g) => g.jid === own) ? own : conn.group_jid;
         await entry.session.sendText(target, built.text);
         db.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, attempts = attempts + 1, payload = ?, last_error = NULL WHERE id = ?").run(iso(Date.now()), built.payload ?? null, item.id);
         const [lo, hi] = this.sendGapMs;

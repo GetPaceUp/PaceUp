@@ -135,6 +135,54 @@ test("an activity can post to a different group than the club default; only the 
   for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
 });
 
+test("changing the club's default group never moves an already published activity's updates", async () => {
+  const info = (await wa(a)).json().whatsapp;
+  const before = info.group.jid;
+  const other = info.groups.find((g) => g.jid !== before);
+  const res = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Default lock loop", category: "cycling", starts_at: inDays(4), meeting_point: "Gate 4", status: "published" } });
+  assert.equal(res.statusCode, 201, res.body);
+  assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(res.json().ride.id).wa_group_jid, before, "locked to the default at publish");
+  // A draft published later takes the default of that moment.
+  const draft = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Draft lock loop", category: "cycling", starts_at: inDays(4), meeting_point: "Gate 5", status: "draft" } });
+  assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(draft.json().ride.id).wa_group_jid, null, "a draft follows the default until published");
+  db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(other.jid, a.clubId);
+  try {
+    assert.equal((await call("PUT", `/api/r/${res.json().ride.code}/rsvp`, { cookie: a.cookie, payload: { status: "going" } })).statusCode, 200);
+    for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+    for (const m of sent.filter((x) => /Default lock loop/.test(x.text))) assert.equal(m.jid, before);
+    assert.equal((await call("PATCH", `/api/clubs/${a.clubId}/rides/${draft.json().ride.id}`, { cookie: a.cookie, payload: { status: "published" } })).statusCode, 200);
+    assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(draft.json().ride.id).wa_group_jid, other.jid);
+  } finally {
+    db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(before, a.clubId);
+    for (const r of [res, draft]) await call("PATCH", `/api/clubs/${a.clubId}/rides/${r.json().ride.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+    for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+  }
+});
+
+test("two activities from one club run in parallel in two groups; each one's posts stay in its own group", async () => {
+  const info = (await wa(a)).json().whatsapp;
+  const def = info.group.jid;
+  const other = info.groups.find((g) => g.jid !== def).jid;
+  const mk = async (title, jid) => (await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title, category: "cycling", starts_at: inDays(3), meeting_point: "Gate 6", status: "published", ...(jid ? { wa_group_jid: jid } : {}) } })).json().ride;
+  const road = await mk("Parallel road", other), main = await mk("Parallel main", null);
+  for (let i = 0; i < 4; i++) { makeDue(); await worker.tick(); }
+  // Swap the default, then both get joins: each list goes to its own group only.
+  db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(other, a.clubId);
+  try {
+    // The lead dropping out changes each list, so each one reposts.
+    for (const r of [road, main]) assert.equal((await call("PUT", `/api/r/${r.code}/rsvp`, { cookie: a.cookie, payload: { status: "cancelled" } })).statusCode, 200);
+    for (let i = 0; i < 6; i++) { makeDue(); await worker.tick(); }
+    const road_ = sent.filter((m) => /Parallel road/.test(m.text)), main_ = sent.filter((m) => /Parallel main/.test(m.text));
+    assert.ok(road_.length >= 2 && main_.length >= 2, "both posted and reposted");
+    for (const m of road_) assert.equal(m.jid, other);
+    for (const m of main_) assert.equal(m.jid, def);
+  } finally {
+    db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(def, a.clubId);
+    for (const r of [road, main]) await call("PATCH", `/api/clubs/${a.clubId}/rides/${r.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+    for (let i = 0; i < 4; i++) { makeDue(); await worker.tick(); }
+  }
+});
+
 test("RSVPs never wait on WhatsApp, and a burst becomes one rider-list post", async () => {
   // The lead steps out first so we can see them come back as new further down.
   assert.equal((await call("PUT", `/api/r/${rideCode}/rsvp`, { cookie: a.cookie, payload: { status: "cancelled" } })).statusCode, 200);
