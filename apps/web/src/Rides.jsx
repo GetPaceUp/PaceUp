@@ -49,6 +49,7 @@ const localTime = (iso) => { const d = new Date(iso); return `${pad(d.getHours()
 export function shareText(ride) {
   const details = [ride.distance_km ? `${ride.distance_km} km` : null, paceText(ride.pace, ride.category), ride.capacity ? `${ride.capacity} spots` : null].filter(Boolean).join(" · ");
   const lines = [`${cat(ride).emoji} *${ride.title}*`, when(ride.starts_at), `📍 ${ride.meeting_point}`];
+  if (ride.destination) lines.push(`⭐ Destination: ${ride.destination}`);
   if (details) lines.push(details);
   if (bikeText(ride)) lines.push(`🚲 ${bikeText(ride)}`);
   lines.push("", "Tap to say you're in:", rideUrl(ride.code));
@@ -69,12 +70,12 @@ function ShareButtons({ ride }) {
 
 // ---------------------------------------------------------------- create / edit form
 
-const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", capacity: "", notes: "", wa_group_jid: "" };
+const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", capacity: "", notes: "", wa_group_jid: "" };
 const minutesBetween = (a, b) => { const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number); return (bh * 60 + bm) - (ah * 60 + am); };
 const addMinutes = (time, min) => { const t = time.split(":").map(Number); const total = t[0] * 60 + t[1] + min; return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`; };
 const formFrom = (r) => ({
   title: r.title, category: r.category || "other", date: localDate(r.starts_at), time: localTime(r.starts_at), meeting_point: r.meeting_point,
-  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || ""
+  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest: r.destination || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || ""
 });
 
 // ⓘ hints: one line per field and button. Tap ⓘ to open or close one.
@@ -140,7 +141,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     if (!t) return;
     setShowMid(Boolean(t.meeting_point_2));
     setForm((f) => ({ ...f, title: t.title ?? "", category: t.category || f.category, meeting_point: t.meeting_point ?? "", map_url: t.map_url ?? "",
-      mid_point: t.meeting_point_2 ?? "", mid_map: t.map_url_2 ?? "", mid_time: t.meeting_point_2 && t.midway_offset_min != null && f.time ? addMinutes(f.time, t.midway_offset_min) : "",
+      mid_point: t.meeting_point_2 ?? "", mid_map: t.map_url_2 ?? "", dest: t.destination ?? "", dest_map: t.destination_map_url ?? "", mid_time: t.meeting_point_2 && t.midway_offset_min != null && f.time ? addMinutes(f.time, t.midway_offset_min) : "",
       distance_km: t.distance_km ?? "", pace: t.pace ?? "", bike_type: t.bike_type || "mtb_hybrid", ride_style: t.ride_style ?? "", notes: t.notes ?? "", capacity: t.capacity ?? "", wa_group_jid: t.wa_group_jid || "" }));
     setTemplateName(t.name);
   }
@@ -155,12 +156,14 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     catch (err) { setError(err.message); }
   }
   const mid = showMid && form.mid_point.trim();
+  const dest = form.dest.trim();
   const cycling = form.category === "cycling";
   const bike = { bike_type: cycling ? form.bike_type || null : null, ride_style: cycling ? form.ride_style || null : null };
   async function storeTemplate() {
     const body = { name: templateName, title: form.title, category: form.category, meeting_point: form.meeting_point, map_url: form.map_url || null, pace: form.pace || null, ...bike,
       notes: form.notes || null, distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
       wa_group_jid: form.wa_group_jid || null,
+      ...(dest ? { destination: dest, destination_map_url: form.dest_map || null } : {}),
       ...(mid ? { meeting_point_2: form.mid_point.trim(), map_url_2: form.mid_map || null, midway_offset_min: form.time && form.mid_time ? Math.max(0, minutesBetween(form.time, form.mid_time)) : null } : {}) };
     await api(`/api/clubs/${clubId}/templates`, { method: "POST", body: JSON.stringify(body) });
   }
@@ -180,6 +183,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
         title: form.title, category: form.category, starts_at: startsAt.toISOString(), meeting_point: form.meeting_point,
         map_url: form.map_url || null, pace: form.pace || null, ...bike, notes: form.notes || null,
         meeting_point_2: mid ? form.mid_point.trim() : null, meeting_at_2: mid ? new Date(`${form.date}T${form.mid_time}`).toISOString() : null, map_url_2: mid ? form.mid_map || null : null,
+        destination: dest || null, destination_map_url: dest ? form.dest_map || null : null,
         distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
         ...(groupChoices || form.wa_group_jid ? { wa_group_jid: form.wa_group_jid || null } : {}),
         ...(status ? { status } : {})
@@ -241,6 +245,8 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
             <p className="panel-copy">For people who join on the way. <button type="button" className="text-button" onClick={() => { setShowMid(false); setForm((f) => ({ ...f, mid_point: "", mid_time: "", mid_map: "" })); }}>Remove</button></p>
           </div>
         : <><div className="add-midway-row"><button type="button" className="text-button add-midway" data-hint="midway" onClick={() => setShowMid(true)}>+ Add a midway meeting point</button><Info id="midway" hint={hint} setHint={setHint} /></div><HintText id="midway" hint={hint} /></>}
+      <label htmlFor="a-dest">Destination <span className="optional">(optional)</span></label><input id="a-dest" value={form.dest} onChange={set("dest")} placeholder="The highlight, e.g. Damdama Lake" maxLength={200} />
+      {dest && <input aria-label="Destination map link" type="url" value={form.dest_map} onChange={set("dest_map")} placeholder="Destination Google Maps link (optional)" maxLength={500} pattern="https://.*" />}
       <div className="two-col">
         <div><label htmlFor="a-km">Distance (km)</label><input id="a-km" data-hint="distance" type="number" min="0" max="1000" step="0.1" inputMode="decimal" placeholder="e.g. 40" value={form.distance_km} onChange={set("distance_km")} /></div>
         <div><label htmlFor="a-pace">Pace</label><input id="a-pace" data-hint="pace" value={form.pace} onChange={set("pace")} placeholder={form.category === "running" ? "e.g. 6:00/km" : "e.g. 25 km/h"} maxLength={60} /></div>
@@ -578,6 +584,7 @@ export function RidePage({ code }) {
               <div><dt>Midway</dt><dd>{pointLabel(ride, 2)}{ride.map_url_2 && <><br /><a href={ride.map_url_2} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>
             </>
           : <div><dt>Meet</dt><dd>{ride.meeting_point}{ride.map_url && <><br /><a href={ride.map_url} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>}
+        {ride.destination && <div><dt>Destination</dt><dd>{ride.destination}{ride.destination_map_url && <><br /><a href={ride.destination_map_url} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>}
         {(ride.distance_km || ride.pace) && <div><dt>Distance</dt><dd>{[ride.distance_km && `${ride.distance_km} km`, paceText(ride.pace, ride.category)].filter(Boolean).join(" · ")}</dd></div>}
         {bikeText(ride) && <div><dt>Bike</dt><dd>{bikeText(ride)}</dd></div>}
         <div><dt>Organiser</dt><dd>{ride.club.name}</dd></div>

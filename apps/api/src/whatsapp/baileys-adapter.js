@@ -3,6 +3,7 @@ import { rmSync, mkdirSync } from "node:fs";
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } from "baileys";
 import pino from "pino";
 import { phoneFromJid, lidFromJid } from "./contacts.js";
+import { mapPreview } from "./map-preview.js";
 
 const quiet = pino({ level: process.env.WHATSAPP_LOG_LEVEL || "warn" });
 
@@ -100,7 +101,9 @@ export const baileysAdapter = {
         await sock.sendPresenceUpdate("composing", jid).catch(() => {});
         await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1800));
         await sock.sendPresenceUpdate("paused", jid).catch(() => {});
-        const sent = await sock.sendMessage(jid, { text });
+        // The starting point's map pin shows as a map card (undefined: no card, same as before).
+        const linkPreview = await mapPreview(text, { log: (m) => quiet.warn(m) });
+        const sent = await sock.sendMessage(jid, linkPreview ? { text, linkPreview } : { text });
         if (sent?.key?.id) { sentByUs.add(sent.key.id); if (sentByUs.size > 500) sentByUs.delete(sentByUs.values().next().value); }
       },
       /** Who is in a group: [{ phone, lid }] (either may be missing). */
