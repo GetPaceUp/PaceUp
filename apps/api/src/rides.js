@@ -34,7 +34,7 @@ const PAST_AFTER_MS = 12 * 60 * 60 * 1000;
 export const JOIN_GRACE_MS = 60 * 60 * 1000;
 export const joiningOpen = (ride, now = Date.now()) => now < new Date(ride.starts_at).getTime() + JOIN_GRACE_MS;
 
-const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "wa_group_jid"];
+const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "destination", "destination_map_url", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "wa_group_jid"];
 
 /**
  * The optional midway meeting point (people who join on the way): a place and a time, both or neither.
@@ -136,7 +136,8 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     id: ride.id, code: ride.share_code, club: { id: ride.club_id, name: ride.club_name },
     title: ride.title, category: ride.category || "other", starts_at: ride.starts_at, meeting_point: ride.meeting_point,
     map_url: ride.map_url, meeting_point_2: ride.meeting_point_2 || null, meeting_at_2: ride.meeting_point_2 ? ride.meeting_at_2 : null,
-    map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
+    map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
+    destination: ride.destination || null, destination_map_url: ride.destination ? ride.destination_map_url || null : null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null,
     status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
@@ -192,9 +193,10 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
+    if (!ride.destination) ride.destination_map_url = null;
     db.prepare(`
-      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, distance_km, pace, notes, capacity, wa_group_jid, status, organiser_id, created_by, created_at, updated_at)
-      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @status, @organiser_id, @created_by, @created_at, @updated_at)
+      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, status, organiser_id, created_by, created_at, updated_at)
+      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @status, @organiser_id, @created_by, @created_at, @updated_at)
     `).run(ride);
     logActivity({ clubId, rideId: ride.id, actorType, actorId: userId, action: ride.status === "published" ? "created_published" : "created_draft" });
     if (ride.status === "published") { addLead(ride); enqueueRideEvent(ride, "ride_published"); }
@@ -222,6 +224,9 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       const merged = checkMidway({ ...ride, ...changes });
       for (const k of ["meeting_point_2", "meeting_at_2", "map_url_2"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
     }
+    // No destination: no pin either.
+    if ("destination" in changes && !changes.destination) changes.destination_map_url = null;
+    else if ("destination_map_url" in changes && !(changes.destination ?? ride.destination)) delete changes.destination_map_url;
     if (input.status && input.status !== ride.status) {
       if (input.status === "draft" && joined > 0) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
@@ -251,7 +256,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     if (changes.status === "published") { addLead(updated); enqueueRideEvent(updated, "ride_published"); }
     else if (changes.status === "cancelled" && ride.status === "published") enqueueRideEvent(updated, "ride_cancelled");
     else if (ride.status === "published" && updated.status === "published") {
-      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
+      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
       if ("capacity" in changes) enqueueRiderList(updated);
     }
     return updated;
@@ -381,6 +386,8 @@ const rideFields = {
   meeting_point_2: { type: ["string", "null"], maxLength: 200 },
   meeting_at_2: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
   map_url_2: { type: ["string", "null"], maxLength: 500, pattern: "^(https://.*)?$" },
+  destination: { type: ["string", "null"], maxLength: 200 },
+  destination_map_url: { type: ["string", "null"], maxLength: 500, pattern: "^(https://.*)?$" },
   distance_km: { type: ["number", "null"], minimum: 0, maximum: 1000 },
   pace: { type: ["string", "null"], maxLength: 60 },
   notes: { type: ["string", "null"], maxLength: 2000 },
@@ -388,8 +395,8 @@ const rideFields = {
   wa_group_jid: { type: ["string", "null"], maxLength: 100 }
 };
 const blankToNull = (body) => {
-  for (const key of ["map_url", "map_url_2", "meeting_point_2", "pace", "notes"]) if (typeof body[key] === "string" && !body[key].trim()) body[key] = null;
-  for (const key of ["title", "meeting_point", "meeting_point_2", "pace", "notes"]) if (typeof body[key] === "string") body[key] = body[key].trim();
+  for (const key of ["map_url", "map_url_2", "meeting_point_2", "destination", "destination_map_url", "pace", "notes"]) if (typeof body[key] === "string" && !body[key].trim()) body[key] = null;
+  for (const key of ["title", "meeting_point", "meeting_point_2", "destination", "pace", "notes"]) if (typeof body[key] === "string") body[key] = body[key].trim();
   return body;
 };
 

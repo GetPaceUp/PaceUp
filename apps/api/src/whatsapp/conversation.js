@@ -133,6 +133,7 @@ function summary(draft) {
     lines.push(`📍 Midway: ${draft.midway}${at ? ` · ${clock(at)}` : ""}`);
     if (draft.map_url_2) lines.push(`🗺️ ${draft.map_url_2}`);
   }
+  if (draft.destination) lines.push(`⭐ Destination: ${draft.destination}`, ...(draft.destination_map_url ? [`🗺️ ${draft.destination_map_url}`] : []));
   if (draft.distance_km) lines.push(`📏 ${draft.distance_km} km`);
   if (draft.pace) lines.push(`⏱️ ${draft.pace}`);
   if (draft.capacity) lines.push(`👥 ${draft.capacity} spots`);
@@ -180,6 +181,7 @@ function publishDraft(clubId, userId, draft) {
     title: draft.title || defaultTitle(draft), category: draft.category || "other",
     starts_at: startsAt(draft).toISOString(), meeting_point: draft.location,
     meeting_point_2: draft.midway || null, meeting_at_2: draft.midway ? midwayAt(draft).toISOString() : null, map_url_2: draft.midway ? draft.map_url_2 ?? null : null,
+    destination: draft.destination ?? null, destination_map_url: draft.destination_map_url ?? null,
     distance_km: draft.distance_km ?? null, capacity: draft.capacity ?? null, notes: draft.notes ?? null,
     map_url: draft.map_url ?? null, pace: draft.pace ?? null, bike_type: draft.bike_type ?? null, ride_style: draft.ride_style ?? null, wa_group_jid: groupStillThere(clubId, draft.wa_group_jid), status: "published"
   }, { actorType: "whatsapp" });
@@ -257,6 +259,7 @@ export function handleIncoming(clubId, msg) {
   if (template) {
     const from = { template: template.name, title: template.title, category: template.category, location: template.meeting_point, map_url: template.map_url,
       distance_km: template.distance_km, pace: template.pace, bike_type: template.bike_type, ride_style: template.ride_style, notes: template.notes, capacity: template.capacity, wa_group_jid: template.wa_group_jid,
+      destination: template.destination, destination_map_url: template.destination_map_url,
       ...(template.meeting_point_2 && found.midway === undefined ? { midway: template.meeting_point_2, map_url_2: template.map_url_2, midway_offset_min: template.midway_offset_min } : {}) };
     for (const [k, v] of Object.entries(from)) if (v != null && v !== "" && found[k] == null) found[k] = v;
     if (draft?.category) draft.category = found.category || draft.category;
