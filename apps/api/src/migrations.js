@@ -875,6 +875,16 @@ export const migrations = [
           AND EXISTS (SELECT 1 FROM whatsapp_connections w WHERE w.club_id = rides.club_id AND w.group_jid IS NOT NULL)
       `);
     }
+  },
+  {
+    id: 39,
+    name: "ride_variant",
+    up(db) {
+      // One per-type choice: running surface (road, trail, track), hiking difficulty (easy, moderate, hard),
+      // swimming water (pool, open_water). Null for other types.
+      db.exec("ALTER TABLE rides ADD COLUMN variant TEXT;");
+      db.exec("UPDATE rides SET variant = 'pool' WHERE category = 'swimming'");
+    }
   }
 ];
 export function pendingMigrations(db) {
