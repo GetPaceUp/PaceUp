@@ -253,6 +253,27 @@ test("an unchanged list isn't reposted, but a renamed person is", async () => {
   } finally { db.prepare("UPDATE users SET name = ? WHERE id = ?").run(arjun.name, arjun.id); }
 });
 
+test("moved to another group, the same list is posted there once", async () => {
+  const queueList = () => db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES (?, ?, ?, 'rider_list', 'pending', ?, ?)")
+    .run(`move-${Date.now()}-${Math.random()}`, a.clubId, rideId, new Date().toISOString(), new Date().toISOString());
+  const was = db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(rideId).wa_group_jid;
+  const conn = db.prepare("SELECT group_jid FROM whatsapp_connections WHERE club_id = ?").get(a.clubId);
+  const other = fakeSessions.get(a.clubId).groups.map((g) => g.jid).find((j) => j !== (was || conn.group_jid));
+  queueList(); makeDue(); await worker.tick(); // the current list is now posted in the ride's group
+  db.prepare("UPDATE rides SET wa_group_jid = ? WHERE id = ?").run(other, rideId);
+  try {
+    queueList(); makeDue(); let before = sent.length; await worker.tick();
+    assert.equal(sent.length, before + 1, "same people, new group: posted");
+    assert.equal(sent.at(-1).jid, other);
+    queueList(); makeDue(); before = sent.length; await worker.tick();
+    assert.equal(sent.length, before, "already posted in that group: no repeat");
+  } finally {
+    db.prepare("UPDATE rides SET wa_group_jid = ? WHERE id = ?").run(was, rideId);
+    // Drop this test's posts: later tests count sends against the hourly cap and diff against the last list.
+    db.prepare("DELETE FROM outbox WHERE id LIKE 'move-%'").run();
+  }
+});
+
 test("late changes in the hour after the start still repost the list; after that, nothing", async () => {
   const startsAt = db.prepare("SELECT starts_at FROM rides WHERE id = ?").get(rideId).starts_at;
   const arjun = db.prepare("SELECT id, name FROM users WHERE name LIKE 'Arjun%'").get();
