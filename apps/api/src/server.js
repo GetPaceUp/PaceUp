@@ -10,6 +10,7 @@ import bcrypt from "bcryptjs";
 import { resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { codeVersion } from "./version.js";
+import { whatsappHealth } from "./whatsapp/health.js";
 import { registerRideRoutes } from "./rides.js";
 import { registerMembersOnlyRoutes } from "./members-only.js";
 import { registerRegularsRoutes } from "./regulars.js";
@@ -164,7 +165,8 @@ export async function buildApp(options = {}) {
   app.get("/health", async () => {
     const w = db.prepare("SELECT version, seen_at FROM service_status WHERE name = 'whatsapp-worker'").get();
     return { status: "ok", name: "paceup-api", version: deployedVersion,
-      ...(w ? { worker_version: w.version, worker_seen_s: Math.round((Date.now() - new Date(w.seen_at).getTime()) / 1000) } : {}) };
+      ...(w ? { worker_version: w.version, worker_seen_s: Math.round((Date.now() - new Date(w.seen_at).getTime()) / 1000) } : {}),
+      whatsapp: whatsappHealth(db) };
   });
   registerRideRoutes(app, { requireClubRole, optionalUser, isProduction, publicRateLimit: options.publicRateLimit ?? 30 });
   registerRegularsRoutes(app, { requireClubRole });
