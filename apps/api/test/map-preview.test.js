@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { cardPinUrl, mapPreview } from "../src/whatsapp/map-preview.js";
 
-const post = (start, dest = "https://maps.app.goo.gl/dest") => ["🚴 *New ride: Loop*", ...(dest !== null ? ["⭐ Destination: Lake", ...(dest ? [`🗺️ ${dest}`] : [])] : []), "Thu 3 Dec", "📍 Xavier's · 5:45 AM", ...(start ? [`🗺️ ${start}`] : []), "", "👇 *Tap the link to join.*", "https://getpaceup.com/r/abc"].join("\n");
+const post = (start, dest = "https://maps.app.goo.gl/dest") => ["🚴 *New ride: Loop*", ...(dest ? [`🗺️ ${dest}`] : []), "Thu 3 Dec", "📍 Xavier's · 5:45 AM", ...(start ? [`🗺️ ${start}`] : []), "", "👇 *Tap the link to join.*", "https://getpaceup.com/r/abc"].join("\n");
 
 test("the card shows the destination's pin, else the start's; never the join link", () => {
   assert.equal(cardPinUrl(post("https://maps.app.goo.gl/start")), "https://maps.app.goo.gl/dest");
-  assert.equal(cardPinUrl(post("https://maps.app.goo.gl/start", "")), "https://maps.app.goo.gl/start", "destination without a pin: the start pin");
-  assert.equal(cardPinUrl(post("https://maps.app.goo.gl/start", null)), "https://maps.app.goo.gl/start", "no destination: the start pin");
+    assert.equal(cardPinUrl(post("https://maps.app.goo.gl/start", null)), "https://maps.app.goo.gl/start", "no destination: the start pin");
   assert.equal(cardPinUrl(post("https://www.google.com/maps/place/X", null)), "https://www.google.com/maps/place/X");
   assert.equal(cardPinUrl(post(null, null)), null, "no pins: no card, not the join link");
   assert.equal(cardPinUrl(post("https://example.com/map", null)), null, "not a map link");

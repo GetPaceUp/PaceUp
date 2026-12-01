@@ -59,9 +59,9 @@ export const pointLabel = (ride, n) => n === 2 ? `${ride.meeting_point_2} · ${t
 
 function body(ride) {
   // With a midway point, each point carries its own time.
-  // The highlight (often the U-turn point) comes first, right under the title: its pin is the post's
-  // first link, so the map card shows the destination. No destination: the start pin leads instead.
-  const lines = ride.destination ? [`⭐ Destination: ${ride.destination}`, ...(ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : [])] : [];
+  // The destination's map pin comes first, right under the title (the title names the destination):
+  // it is the post's first link, so the map card shows it. No pin: the start pin leads instead.
+  const lines = ride.destination_map_url ? [`🗺️ ${ride.destination_map_url}`] : [];
   lines.push(...(ride.meeting_point_2
     ? [dayText(ride.starts_at), `📍 ${pointLabel(ride, 1)}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : []), `📍 ${pointLabel(ride, 2)}`, ...(ride.map_url_2 ? [`🗺️ ${ride.map_url_2}`] : [])]
     : [whenText(ride.starts_at), `📍 ${ride.meeting_point}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : [])]));

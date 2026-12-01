@@ -1,15 +1,14 @@
 // The map preview on a WhatsApp post. WhatsApp shows a preview only when the SENDER attaches one,
-// so we build it here: the destination's Google Maps pin (else the starting point's) becomes a small
-// map card at the top of the post. Never the join link. Any failure just sends the post without one.
+// so we build it here: the destination's Google Maps pin (the 🗺️ line right under the title), else
+// the starting point's, becomes a small map card. Never the join link. Any failure sends it without one.
 const MAP_HOSTS = /^(maps\.app\.goo\.gl|goo\.gl|maps\.google\.[a-z.]+|(www\.)?google\.[a-z.]+)$/i;
 const TIMEOUT_MS = 4000;
 
 /** The map link the card shows: the destination's pin, else the starting point's; or null. */
 export function cardPinUrl(text) {
   const lines = String(text || "").split("\n");
-  const dest = lines.findIndex((l) => l.startsWith("⭐ Destination"));
-  const destPin = dest >= 0 && /^🗺️\s*https:\/\//u.test(lines[dest + 1] || "");
-  const first = destPin ? dest : lines.findIndex((l) => l.startsWith("📍"));
+  // Line 0 is the title; a pin right under it is the destination's.
+  const first = /^🗺️\s*https:\/\//u.test(lines[1] || "") ? 0 : lines.findIndex((l) => l.startsWith("📍"));
   if (first < 0) return null;
   const m = /^🗺️\s*(https:\/\/\S+)/u.exec(lines[first + 1] || "");
   if (!m) return null;

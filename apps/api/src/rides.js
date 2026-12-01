@@ -147,7 +147,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     title: ride.title, category: ride.category || "other", starts_at: ride.starts_at, meeting_point: ride.meeting_point,
     map_url: ride.map_url, meeting_point_2: ride.meeting_point_2 || null, meeting_at_2: ride.meeting_point_2 ? ride.meeting_at_2 : null,
     map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
-    destination: ride.destination || null, destination_map_url: ride.destination ? ride.destination_map_url || null : null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
+    destination: ride.destination || null, destination_map_url: ride.destination_map_url || null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null,
     status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
@@ -204,7 +204,6 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
-    if (!ride.destination) ride.destination_map_url = null;
     db.prepare(`
       INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, status, organiser_id, created_by, created_at, updated_at)
       VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @status, @organiser_id, @created_by, @created_at, @updated_at)
@@ -235,9 +234,6 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       const merged = checkMidway({ ...ride, ...changes });
       for (const k of ["meeting_point_2", "meeting_at_2", "map_url_2"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
     }
-    // No destination: no pin either.
-    if ("destination" in changes && !changes.destination) changes.destination_map_url = null;
-    else if ("destination_map_url" in changes && !(changes.destination ?? ride.destination)) delete changes.destination_map_url;
     if (input.status && input.status !== ride.status) {
       if (input.status === "draft" && joined > 0) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
@@ -271,7 +267,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     if (changes.status === "published") { addLead(updated); enqueueRideEvent(updated, "ride_published"); }
     else if (changes.status === "cancelled" && ride.status === "published") enqueueRideEvent(updated, "ride_cancelled");
     else if (ride.status === "published" && updated.status === "published") {
-      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
+      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
       if ("capacity" in changes) enqueueRiderList(updated);
     }
     return updated;
