@@ -495,7 +495,7 @@ function History({ items }) {
   if (!items?.length) return null;
   return (
     <details className="history"><summary>Change history</summary>
-      <ul>{items.map((h, i) => <li key={i}><b>{HISTORY[h.action] || h.action}</b>{h.metadata?.name ? `: ${h.metadata.name}` : ""}{h.metadata?.fields ? ` (${h.metadata.fields.join(", ").replace(/_/g, " ")})` : ""}<small>{h.actor_type === "whatsapp" ? `${h.actor_name || "Admin"} via WhatsApp` : h.actor_name || ""} · {when(h.created_at)}</small></li>)}</ul>
+      <ul>{items.map((h, i) => <li key={i}><b>{HISTORY[h.action] || h.action}</b>{h.metadata?.name ? `: ${h.metadata.name}` : ""}{h.metadata?.fields ? ` (${h.metadata.fields.join(", ").replace(/_/g, " ")})` : ""}{h.metadata?.reason ? `: ${h.metadata.reason}` : ""}<small>{h.actor_type === "whatsapp" ? `${h.actor_name || "Admin"} via WhatsApp` : h.actor_name || ""} · {when(h.created_at)}</small></li>)}</ul>
     </details>
   );
 }
@@ -508,6 +508,7 @@ export function RidePage({ code }) {
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [flash, setFlash] = useState("");
   const [joinPoint, setJoinPoint] = useState(1);
 
@@ -573,7 +574,7 @@ export function RidePage({ code }) {
   return shell(
     <section className="workspace ride-card">
       <p className="eyebrow cat-eyebrow">{c.emoji} {c.label.toUpperCase()} · {ride.club.name.toUpperCase()}</p>
-      {ride.status === "cancelled" && <p className="error">This {c.noun} has been cancelled.</p>}
+      {ride.status === "cancelled" && <p className="error">This {c.noun} has been cancelled.{ride.cancel_reason ? ` Reason: ${ride.cancel_reason}` : ""}</p>}
       {ride.status === "draft" && <p className="panel-copy draft-note">Draft. Only club admins can see this until it's published.</p>}
       <h2 className="ride-title">{ride.title}</h2>
       <dl className="ride-meta">
@@ -631,7 +632,9 @@ export function RidePage({ code }) {
           {ride.status === "published" && ride.going_count === 0 && !ride.started && <button type="button" className="secondary-button small-button" disabled={busy} onClick={() => adminPatch({ status: "draft" })}>Unpublish</button>}
         </div>
         {ride.status === "published" && !ride.started && (confirmCancel
-          ? <div className="confirm-row"><span>Cancel this {c.noun} for everyone?{ride.going_count ? ` ${ride.going_count} going will see it's cancelled.` : ""}</span><button type="button" disabled={busy} onClick={() => adminPatch({ status: "cancelled" }, () => setConfirmCancel(false))}>Yes, cancel</button><button type="button" className="secondary-button" onClick={() => setConfirmCancel(false)}>Keep it</button></div>
+          ? <div className="confirm-row cancel-confirm"><span>Cancel this {c.noun} for everyone?{ride.going_count ? ` ${ride.going_count} going will see it's cancelled.` : ""}</span>
+              <input className="cancel-reason" type="text" maxLength={120} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason (optional), e.g. Rain forecast" aria-label="Reason" />
+              <button type="button" disabled={busy} onClick={() => adminPatch({ status: "cancelled", cancel_reason: cancelReason.trim() || null }, () => setConfirmCancel(false))}>Yes, cancel</button><button type="button" className="secondary-button" onClick={() => { setConfirmCancel(false); setCancelReason(""); }}>Keep it</button></div>
           : <button type="button" className="text-button danger" onClick={() => setConfirmCancel(true)}>Cancel this {c.noun}</button>)}
         <History items={ride.history} />
       </div>}

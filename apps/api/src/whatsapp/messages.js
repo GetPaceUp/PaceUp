@@ -125,7 +125,7 @@ export function rideUpdatedText(ride, riders = []) {
 
 export function rideCancelledText(ride) {
   const lines = [`❌ *Cancelled: ${ride.title}* (${whenText(ride.starts_at, { short: true })})`];
-  if (ride.cancel_note) lines.push(ride.cancel_note);
+  if (ride.cancel_reason) lines.push(`Reason: ${ride.cancel_reason}`);
   return lines.join("\n");
 }
 

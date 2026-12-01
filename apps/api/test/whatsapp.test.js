@@ -241,10 +241,14 @@ test("hourly cap holds posts back instead of dropping them", async () => {
 test("cancelling drops the queued list and posts the cancellation; turned-off kinds are skipped", async () => {
   await call("PUT", `/api/r/${rideCode}/rsvp`, { cookie: riders[2].cookie, payload: { status: "cancelled" } });
   assert.equal(pending(a.clubId).length, 1);
-  await call("PATCH", `/api/clubs/${a.clubId}/rides/${rideId}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+  const res = await call("PATCH", `/api/clubs/${a.clubId}/rides/${rideId}`, { cookie: a.cookie, payload: { status: "cancelled", cancel_reason: "  Rain   forecast " } });
+  assert.equal(res.json().ride.cancel_reason, "Rain forecast");
   assert.deepEqual(pending(a.clubId).map((r) => r.kind), ["ride_cancelled"]);
   makeDue(); await worker.tick();
   assert.match(sent.at(-1).text, /Cancelled: Nandi Hills long ride/);
+  assert.match(sent.at(-1).text, /\nReason: Rain forecast$/);
+  const history = db.prepare("SELECT metadata FROM activity_audit_log WHERE ride_id = ? AND action = 'cancelled'").get(rideId);
+  assert.equal(JSON.parse(history.metadata).reason, "Rain forecast");
 
   await wa(a, "PATCH", "/settings", { post_new_ride: false });
   await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Quiet ride", starts_at: inDays(2), meeting_point: "Park", status: "published" } });

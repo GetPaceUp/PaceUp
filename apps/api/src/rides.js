@@ -139,7 +139,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
     destination: ride.destination || null, destination_map_url: ride.destination ? ride.destination_map_url || null : null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null,
-    status: ride.status, capacity: ride.capacity, going_count: list.length,
+    status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
     started, joining_open: ride.status === "published" && joiningOpen(ride), past: new Date(ride.starts_at).getTime() < Date.now() - PAST_AFTER_MS,
     organiser: ride.organiser_id ? { name: admin ? ride.organiser_name : shortName(ride.organiser_name) } : null,
@@ -232,6 +232,9 @@ export function updateRide(clubId, rideId, input, actorId = null) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
       }
       changes.status = input.status;
+      // Optional reason, kept only when cancelling (one line, trimmed).
+      const reason = typeof input.cancel_reason === "string" ? input.cancel_reason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+      if (input.status === "cancelled" && reason) changes.cancel_reason = reason;
     }
     if (changes.capacity != null && changes.capacity < going) {
       throw new DomainError(409, `${going} people are already going. Set the spots to at least that.`);
@@ -244,9 +247,11 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     if ("meeting_point_2" in changes && !changes.meeting_point_2) db.prepare("UPDATE ride_rsvps SET join_point = 1 WHERE ride_id = ?").run(rideId);
     const updated = getRideRow("id", rideId);
 
-    const fields = keys.filter((k) => k !== "status");
+    const fields = keys.filter((k) => k !== "status" && k !== "cancel_reason");
     const action = changes.status === "published" ? "published" : changes.status === "draft" ? "unpublished" : changes.status === "cancelled" ? "cancelled" : "edited";
-    logActivity({ clubId, rideId, actorId, action, metadata: fields.length ? { fields, ...(action === "cancelled" ? { going } : {}) } : (action === "cancelled" ? { going } : null) });
+    const cancelMeta = action === "cancelled" ? { going, ...(changes.cancel_reason ? { reason: changes.cancel_reason } : {}) } : {};
+    const metadata = fields.length || Object.keys(cancelMeta).length ? { ...(fields.length ? { fields } : {}), ...cancelMeta } : null;
+    logActivity({ clubId, rideId, actorId, action, metadata });
 
     if (changes.status === "published") { addLead(updated); enqueueRideEvent(updated, "ride_published"); }
     else if (changes.status === "cancelled" && ride.status === "published") enqueueRideEvent(updated, "ride_cancelled");
@@ -445,7 +450,7 @@ export function registerRideRoutes(app, { requireClubRole, optionalUser, isProdu
   });
 
   app.patch("/api/clubs/:clubId/rides/:rideId", {
-    schema: { params: rideParams, body: { type: "object", properties: { ...rideFields, status: { type: "string", enum: ["draft", "published", "cancelled"] } }, minProperties: 1 } },
+    schema: { params: rideParams, body: { type: "object", properties: { ...rideFields, status: { type: "string", enum: ["draft", "published", "cancelled"] }, cancel_reason: { type: ["string", "null"], maxLength: 200 } }, minProperties: 1 } },
     preHandler: [app.authenticate, requireClubRole(ADMIN_ROLES)]
   }, async (request, reply) => {
     try {
