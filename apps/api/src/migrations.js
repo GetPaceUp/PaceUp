@@ -862,6 +862,19 @@ export const migrations = [
       // Optional short reason the Lead gives when cancelling; shown on the activity page and in the WhatsApp post.
       db.exec("ALTER TABLE rides ADD COLUMN cancel_reason TEXT");
     }
+  },
+  {
+    id: 38,
+    name: "ride_group_locked",
+    up(db) {
+      // Published activities with no group of their own followed the club's CURRENT default group, so a
+      // default change moved their updates to another group. Pin each to today's default (where it still posts).
+      db.exec(`
+        UPDATE rides SET wa_group_jid = (SELECT w.group_jid FROM whatsapp_connections w WHERE w.club_id = rides.club_id)
+        WHERE status = 'published' AND wa_group_jid IS NULL
+          AND EXISTS (SELECT 1 FROM whatsapp_connections w WHERE w.club_id = rides.club_id AND w.group_jid IS NOT NULL)
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

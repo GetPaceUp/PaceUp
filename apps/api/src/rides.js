@@ -56,6 +56,16 @@ export function checkGroup(clubId, jid) {
   return jid;
 }
 
+/**
+ * A published activity keeps the group it was first posted in. With no group of its own it takes the
+ * club's default at publish time, so changing the default later never moves its updates to another group.
+ */
+function lockGroup(clubId, ride) {
+  if (ride.wa_group_jid) return ride.wa_group_jid;
+  const conn = db.prepare("SELECT * FROM whatsapp_connections WHERE club_id = ?").get(clubId);
+  return conn?.group_jid && clubGroups(conn).some((g) => g.jid === conn.group_jid) ? conn.group_jid : null;
+}
+
 export const hashDevice = (token) => createHash("sha256").update(`device:${token}`).digest("hex");
 
 function goingCount(rideId) {
@@ -190,6 +200,7 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     };
     for (const key of EDITABLE) ride[key] = input[key] ?? null;
     ride.wa_group_jid = checkGroup(clubId, input.wa_group_jid);
+    if (ride.status === "published") ride.wa_group_jid = lockGroup(clubId, ride);
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
@@ -232,6 +243,10 @@ export function updateRide(clubId, rideId, input, actorId = null) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
       }
       changes.status = input.status;
+      if (input.status === "published") {
+        const jid = lockGroup(clubId, { wa_group_jid: "wa_group_jid" in changes ? changes.wa_group_jid : ride.wa_group_jid });
+        if (jid !== ride.wa_group_jid) changes.wa_group_jid = jid;
+      }
       // Optional reason, kept only when cancelling (one line, trimmed).
       const reason = typeof input.cancel_reason === "string" ? input.cancel_reason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       if (input.status === "cancelled" && reason) changes.cancel_reason = reason;
