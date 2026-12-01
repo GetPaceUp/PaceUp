@@ -1,0 +1,40 @@
+name: WhatsApp watch
+
+# Every hour: read getpaceup.com/health. If a club's WhatsApp number is down (or the WhatsApp service or the
+# site is), open one issue assigned to Boss, so GitHub notifies him; keep it updated while the problem lasts;
+# close it when everything is back. Runs on GitHub, so it works even when the broken number is the alert sender.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: whatsapp-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "PaceUp WhatsApp is down for a club"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .github/scripts/whatsapp-watch.mjs https://getpaceup.com/health "$RUNNER_TEMP"
+      - name: Open, update or close the issue
+        run: |
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -f "$RUNNER_TEMP/problem.md" ]; then
+            if [ -n "$open" ]; then gh issue edit "$open" --body-file "$RUNNER_TEMP/problem.md"
+            else gh issue create --title "$TITLE" --assignee feetandpedals --body-file "$RUNNER_TEMP/problem.md"; fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "All WhatsApp numbers are connected again."
+          fi
