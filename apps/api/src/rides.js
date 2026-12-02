@@ -56,6 +56,16 @@ export function checkGroup(clubId, jid) {
   return jid;
 }
 
+/**
+ * A published activity keeps the group it was first posted in. With no group of its own it takes the
+ * club's default at publish time, so changing the default later never moves its updates to another group.
+ */
+function lockGroup(clubId, ride) {
+  if (ride.wa_group_jid) return ride.wa_group_jid;
+  const conn = db.prepare("SELECT * FROM whatsapp_connections WHERE club_id = ?").get(clubId);
+  return conn?.group_jid && clubGroups(conn).some((g) => g.jid === conn.group_jid) ? conn.group_jid : null;
+}
+
 export const hashDevice = (token) => createHash("sha256").update(`device:${token}`).digest("hex");
 
 function goingCount(rideId) {
@@ -137,7 +147,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     title: ride.title, category: ride.category || "other", starts_at: ride.starts_at, meeting_point: ride.meeting_point,
     map_url: ride.map_url, meeting_point_2: ride.meeting_point_2 || null, meeting_at_2: ride.meeting_point_2 ? ride.meeting_at_2 : null,
     map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
-    destination: ride.destination || null, destination_map_url: ride.destination ? ride.destination_map_url || null : null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
+    destination: ride.destination || null, destination_map_url: ride.destination_map_url || null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null,
     status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
@@ -190,10 +200,10 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     };
     for (const key of EDITABLE) ride[key] = input[key] ?? null;
     ride.wa_group_jid = checkGroup(clubId, input.wa_group_jid);
+    if (ride.status === "published") ride.wa_group_jid = lockGroup(clubId, ride);
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
-    if (!ride.destination) ride.destination_map_url = null;
     db.prepare(`
       INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, status, organiser_id, created_by, created_at, updated_at)
       VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @status, @organiser_id, @created_by, @created_at, @updated_at)
@@ -224,14 +234,15 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       const merged = checkMidway({ ...ride, ...changes });
       for (const k of ["meeting_point_2", "meeting_at_2", "map_url_2"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
     }
-    // No destination: no pin either.
-    if ("destination" in changes && !changes.destination) changes.destination_map_url = null;
-    else if ("destination_map_url" in changes && !(changes.destination ?? ride.destination)) delete changes.destination_map_url;
     if (input.status && input.status !== ride.status) {
       if (input.status === "draft" && joined > 0) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
       }
       changes.status = input.status;
+      if (input.status === "published") {
+        const jid = lockGroup(clubId, { wa_group_jid: "wa_group_jid" in changes ? changes.wa_group_jid : ride.wa_group_jid });
+        if (jid !== ride.wa_group_jid) changes.wa_group_jid = jid;
+      }
       // Optional reason, kept only when cancelling (one line, trimmed).
       const reason = typeof input.cancel_reason === "string" ? input.cancel_reason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       if (input.status === "cancelled" && reason) changes.cancel_reason = reason;
@@ -258,7 +269,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     // Moved to another group: post it there in full, as new (the old group's post stays).
     else if (ride.status === "published" && updated.status === "published" && changes.wa_group_jid) enqueueRideEvent(updated, "ride_published");
     else if (ride.status === "published" && updated.status === "published") {
-      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
+      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
       if ("capacity" in changes) enqueueRiderList(updated);
     }
     return updated;

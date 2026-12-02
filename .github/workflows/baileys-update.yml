@@ -1,0 +1,80 @@
+name: Baileys daily update
+
+# Every morning: is there a newer Baileys (the WhatsApp library) on npm? If so, and it is a normal update
+# (same major version, out for at least a day), install it, run every CI check, and ship it: push to main and
+# fast-forward `live`, which the server deploys with its usual backup, health check and rollback.
+# A new major version, or an update that fails a check, opens an issue for Boss instead; nothing ships.
+# Standing approval for same-major Baileys updates: Boss, 1 Dec 2026.
+on:
+  schedule:
+    - cron: '30 0 * * *'   # 06:00 IST
+  workflow_dispatch:
+
+concurrency:
+  group: baileys-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - id: check
+        run: node .github/scripts/baileys-check.mjs | tee -a "$GITHUB_OUTPUT"
+
+      - name: New major version needs approval
+        if: steps.check.outputs.action == 'major'
+        run: |
+          title="Baileys ${{ steps.check.outputs.latest }} is out: needs your approval"
+          gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q . && exit 0
+          gh issue create --title "$title" --assignee feetandpedals --body "A new major version of Baileys (the WhatsApp library) is out: ${{ steps.check.outputs.latest }}. PaceUp runs ${{ steps.check.outputs.current }}.
+
+          Major versions can need code changes, so this one was not installed automatically. Ask Claude in the PaceUp project to upgrade to it, then approve the PR."
+
+      - name: Install the new version
+        if: steps.check.outputs.action == 'update'
+        run: |
+          npm ci
+          npm install "baileys@${{ steps.check.outputs.latest }}" --save-exact --workspace @paceup/api
+
+      # The same checks as CI (ci.yml). A push made by this job does not start CI, so they run here.
+      - if: steps.check.outputs.action == 'update'
+        run: npm audit --omit=dev --audit-level=high
+      - if: steps.check.outputs.action == 'update'
+        run: npm test --workspace @paceup/api
+      - if: steps.check.outputs.action == 'update'
+        run: bash deploy/test-server-config.sh
+      - if: steps.check.outputs.action == 'update'
+        run: npm run build
+
+      - name: Ship it (main, then live)
+        if: steps.check.outputs.action == 'update'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/api/package.json package-lock.json
+          git commit -m "WhatsApp library: Baileys ${{ steps.check.outputs.current }} -> ${{ steps.check.outputs.latest }} (daily auto-update)"
+          git push origin HEAD:refs/heads/main
+          git push origin HEAD:refs/heads/live
+
+      - name: Tell Boss it failed
+        if: failure() && steps.check.outputs.action == 'update'
+        run: |
+          title="Baileys ${{ steps.check.outputs.latest }} failed PaceUp's checks"
+          gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q . && exit 0
+          gh issue create --title "$title" --assignee feetandpedals --body "The daily update tried Baileys ${{ steps.check.outputs.latest }} and a check failed, so nothing was shipped. PaceUp stays on ${{ steps.check.outputs.current }}. It will try again tomorrow.
+
+          Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

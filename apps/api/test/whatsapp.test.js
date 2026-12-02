@@ -154,6 +154,56 @@ test("moving a published activity to another group posts it there in full, Lead 
   assert.match(posts[0].text, /1\. Priya S\. \(lead\)/);
   await call("PATCH", `/api/clubs/${a.clubId}/rides/${res.json().ride.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
   for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+  // Drop this test's posts: later tests count sends against the hourly cap.
+  db.prepare("DELETE FROM outbox WHERE ride_id = ?").run(res.json().ride.id);
+});
+
+test("changing the club's default group never moves an already published activity's updates", async () => {
+  const info = (await wa(a)).json().whatsapp;
+  const before = info.group.jid;
+  const other = info.groups.find((g) => g.jid !== before);
+  const res = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Default lock loop", category: "cycling", starts_at: inDays(4), meeting_point: "Gate 4", status: "published" } });
+  assert.equal(res.statusCode, 201, res.body);
+  assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(res.json().ride.id).wa_group_jid, before, "locked to the default at publish");
+  // A draft published later takes the default of that moment.
+  const draft = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Draft lock loop", category: "cycling", starts_at: inDays(4), meeting_point: "Gate 5", status: "draft" } });
+  assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(draft.json().ride.id).wa_group_jid, null, "a draft follows the default until published");
+  db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(other.jid, a.clubId);
+  try {
+    assert.equal((await call("PUT", `/api/r/${res.json().ride.code}/rsvp`, { cookie: a.cookie, payload: { status: "going" } })).statusCode, 200);
+    for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+    for (const m of sent.filter((x) => /Default lock loop/.test(x.text))) assert.equal(m.jid, before);
+    assert.equal((await call("PATCH", `/api/clubs/${a.clubId}/rides/${draft.json().ride.id}`, { cookie: a.cookie, payload: { status: "published" } })).statusCode, 200);
+    assert.equal(db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(draft.json().ride.id).wa_group_jid, other.jid);
+  } finally {
+    db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(before, a.clubId);
+    for (const r of [res, draft]) await call("PATCH", `/api/clubs/${a.clubId}/rides/${r.json().ride.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+    for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+  }
+});
+
+test("two activities from one club run in parallel in two groups; each one's posts stay in its own group", async () => {
+  const info = (await wa(a)).json().whatsapp;
+  const def = info.group.jid;
+  const other = info.groups.find((g) => g.jid !== def).jid;
+  const mk = async (title, jid) => (await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title, category: "cycling", starts_at: inDays(3), meeting_point: "Gate 6", status: "published", ...(jid ? { wa_group_jid: jid } : {}) } })).json().ride;
+  const road = await mk("Parallel road", other), main = await mk("Parallel main", null);
+  for (let i = 0; i < 4; i++) { makeDue(); await worker.tick(); }
+  // Swap the default, then both get joins: each list goes to its own group only.
+  db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(other, a.clubId);
+  try {
+    // The lead dropping out changes each list, so each one reposts.
+    for (const r of [road, main]) assert.equal((await call("PUT", `/api/r/${r.code}/rsvp`, { cookie: a.cookie, payload: { status: "cancelled" } })).statusCode, 200);
+    for (let i = 0; i < 6; i++) { makeDue(); await worker.tick(); }
+    const road_ = sent.filter((m) => /Parallel road/.test(m.text)), main_ = sent.filter((m) => /Parallel main/.test(m.text));
+    assert.ok(road_.length >= 2 && main_.length >= 2, "both posted and reposted");
+    for (const m of road_) assert.equal(m.jid, other);
+    for (const m of main_) assert.equal(m.jid, def);
+  } finally {
+    db.prepare("UPDATE whatsapp_connections SET group_jid = ? WHERE club_id = ?").run(def, a.clubId);
+    for (const r of [road, main]) await call("PATCH", `/api/clubs/${a.clubId}/rides/${r.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+    for (let i = 0; i < 4; i++) { makeDue(); await worker.tick(); }
+  }
 });
 
 test("RSVPs never wait on WhatsApp, and a burst becomes one rider-list post", async () => {
@@ -224,6 +274,27 @@ test("an unchanged list isn't reposted, but a renamed person is", async () => {
     assert.equal(sent.length, before + 1);
     assert.match(sent.at(-1).text, /Arjun M\./);
   } finally { db.prepare("UPDATE users SET name = ? WHERE id = ?").run(arjun.name, arjun.id); }
+});
+
+test("moved to another group, the same list is posted there once", async () => {
+  const queueList = () => db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES (?, ?, ?, 'rider_list', 'pending', ?, ?)")
+    .run(`move-${Date.now()}-${Math.random()}`, a.clubId, rideId, new Date().toISOString(), new Date().toISOString());
+  const was = db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(rideId).wa_group_jid;
+  const conn = db.prepare("SELECT group_jid FROM whatsapp_connections WHERE club_id = ?").get(a.clubId);
+  const other = fakeSessions.get(a.clubId).groups.map((g) => g.jid).find((j) => j !== (was || conn.group_jid));
+  queueList(); makeDue(); await worker.tick(); // the current list is now posted in the ride's group
+  db.prepare("UPDATE rides SET wa_group_jid = ? WHERE id = ?").run(other, rideId);
+  try {
+    queueList(); makeDue(); let before = sent.length; await worker.tick();
+    assert.equal(sent.length, before + 1, "same people, new group: posted");
+    assert.equal(sent.at(-1).jid, other);
+    queueList(); makeDue(); before = sent.length; await worker.tick();
+    assert.equal(sent.length, before, "already posted in that group: no repeat");
+  } finally {
+    db.prepare("UPDATE rides SET wa_group_jid = ? WHERE id = ?").run(was, rideId);
+    // Drop this test's posts: later tests count sends against the hourly cap and diff against the last list.
+    db.prepare("DELETE FROM outbox WHERE id LIKE 'move-%'").run();
+  }
 });
 
 test("late changes in the hour after the start still repost the list; after that, nothing", async () => {

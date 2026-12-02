@@ -243,14 +243,17 @@ export class WhatsAppWorker {
     if (item.kind === "rider_list" ? !joiningOpen(ride) : new Date(ride.starts_at).getTime() <= Date.now()) return { skip: "joining closed" };
     // Stable key per person for the "new"/"dropped out" diff: user id, roster id, or the RSVP id for a guest.
     const riders = participants(ride.id).map((p) => ({ id: p.user_id || p.roster_id || p.id, user_id: p.user_id, name: p.name, join_point: ride.meeting_point_2 ? p.join_point : 1 }));
-    const payload = JSON.stringify({ riders });
+    // The group this post goes to: a list already posted in another group doesn't count as "posted" here.
+    const group = ride.wa_group_jid || null;
+    const payload = JSON.stringify({ riders, group });
     // Every post carries the full details and the going list.
     if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload };
     if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload };
     const prevRow = db.prepare("SELECT payload FROM outbox WHERE ride_id = ? AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL ORDER BY sent_at DESC LIMIT 1").get(ride.id);
-    const previous = prevRow?.payload ? JSON.parse(prevRow.payload).riders : null;
+    const prev = prevRow?.payload ? JSON.parse(prevRow.payload) : null;
+    const previous = prev ? prev.riders : null;
     // A renamed person counts as a change, so the corrected name gets posted.
-    if (previous && previous.length === riders.length && previous.every((r, i) => r.id === riders[i].id && (r.join_point || 1) === riders[i].join_point && shortName(r.name) === shortName(riders[i].name))) return { skip: "list unchanged since last post" };
+    if (previous && (prev.group ?? null) === group && previous.length === riders.length && previous.every((r, i) => r.id === riders[i].id && (r.join_point || 1) === riders[i].join_point && shortName(r.name) === shortName(riders[i].name))) return { skip: "list unchanged since last post" };
     return { text: riderListText(ride, riders, previous), payload };
   }
 
@@ -279,9 +282,12 @@ export class WhatsAppWorker {
       handled.add(item.club_id);
       const built = this.buildText(item);
       if (built.skip) { this.finish(item, "skipped", built.skip); handled.delete(item.club_id); continue; }
+      // An activity posts only in its own group, never the club default: two activities can run in two
+      // groups at once. If its group is gone, its posts are dropped rather than sent somewhere else.
+      const own = item.ride_id && item.kind !== "test" ? db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid : null;
+      if (own && !clubGroups(conn).some((g) => g.jid === own)) { this.finish(item, "skipped", "the activity's group is no longer linked"); handled.delete(item.club_id); continue; }
+      const target = own || conn.group_jid;
       try {
-        const own = item.ride_id && item.kind !== "test" ? db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid : null;
-        const target = own && clubGroups(conn).some((g) => g.jid === own) ? own : conn.group_jid;
         await entry.session.sendText(target, built.text);
         db.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, attempts = attempts + 1, payload = ?, last_error = NULL WHERE id = ?").run(iso(Date.now()), built.payload ?? null, item.id);
         const [lo, hi] = this.sendGapMs;

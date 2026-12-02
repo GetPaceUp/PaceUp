@@ -25,7 +25,6 @@ function cleanFields(input = {}) {
     out[key] = NUMBERS.includes(key) ? Number(v) : v;
   }
   if (!out.meeting_point_2) { delete out.map_url_2; delete out.midway_offset_min; }
-  if (!out.destination) delete out.destination_map_url;
   if (out.category !== "cycling") { delete out.bike_type; delete out.ride_style; }
   return out;
 }
