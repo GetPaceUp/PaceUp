@@ -135,6 +135,29 @@ test("an activity can post to a different group than the club default; only the 
   for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
 });
 
+test("moving a published activity to another group posts it there in full, Lead and list included", async () => {
+  const info = (await wa(a)).json().whatsapp;
+  const other = info.groups.find((g) => g.jid !== info.group.jid);
+  const res = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Wrong group loop", category: "cycling", starts_at: inDays(4), meeting_point: "Gate 4", status: "published" } });
+  assert.equal(res.statusCode, 201, res.body);
+  makeDue(); await worker.tick();
+  assert.equal(sent.at(-1).jid, info.group.jid, "no group picked: the club default");
+  const before = sent.length;
+  const moved = await call("PATCH", `/api/clubs/${a.clubId}/rides/${res.json().ride.id}`, { cookie: a.cookie, payload: { wa_group_jid: other.jid } });
+  assert.equal(moved.statusCode, 200, moved.body);
+  for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+  const posts = sent.slice(before).filter((m) => /Wrong group loop/.test(m.text));
+  assert.equal(posts.length, 1, "one post in the new group");
+  assert.equal(posts[0].jid, other.jid);
+  assert.match(posts[0].text, /New ride: Wrong group loop/);
+  assert.match(posts[0].text, /Lead: Priya S\./);
+  assert.match(posts[0].text, /1\. Priya S\. \(lead\)/);
+  await call("PATCH", `/api/clubs/${a.clubId}/rides/${res.json().ride.id}`, { cookie: a.cookie, payload: { status: "cancelled" } });
+  for (let i = 0; i < 3; i++) { makeDue(); await worker.tick(); }
+  // Drop this test's posts: later tests count sends against the hourly cap.
+  db.prepare("DELETE FROM outbox WHERE ride_id = ?").run(res.json().ride.id);
+});
+
 test("changing the club's default group never moves an already published activity's updates", async () => {
   const info = (await wa(a)).json().whatsapp;
   const before = info.group.jid;
