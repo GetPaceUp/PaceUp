@@ -58,11 +58,13 @@ export function shareText(ride) {
 }
 const whatsappLink = (ride) => `https://wa.me/?text=${encodeURIComponent(shareText(ride))}`;
 
+// PaceUp posts in the club's group itself, so "Share to WhatsApp" only shows when it doesn't (no group).
 function ShareButtons({ ride }) {
   const [copied, setCopied] = useState(false);
+  const manual = !ride.wa_group_jid;
   return (
-    <div className="share-row">
-      <a className="button-link wa-button" href={whatsappLink(ride)} target="_blank" rel="noreferrer">Share to WhatsApp</a>
+    <div className={manual ? "share-row" : "share-row share-row-single"}>
+      {manual && <a className="button-link wa-button" href={whatsappLink(ride)} target="_blank" rel="noreferrer">Share to WhatsApp</a>}
       <button type="button" className="secondary-button" onClick={() => navigator.clipboard?.writeText(rideUrl(ride.code)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? "Link copied" : "Copy link"}</button>
     </div>
   );
@@ -175,6 +177,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     if (Number.isNaN(startsAt.getTime())) { setError("Check the date and start time."); return; }
     if (mid && !form.mid_time) { setError("Add a time for the midway point."); return; }
     if (mid && minutesBetween(form.time, form.mid_time) < 0) { setError("The midway time should be after the start time."); return; }
+    if (status === "published" && groupChoices && !form.wa_group_jid) { setError("Pick the WhatsApp group to post in."); return; }
     if (saveTemplate && templateName.trim().length < 2) { setError("Give the template a name, e.g. Pandala."); return; }
     setSaving(true);
     try {
@@ -268,8 +271,9 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
       {groupChoices && <>
         <label htmlFor="a-group">Post in WhatsApp group <Info id="group" hint={hint} setHint={setHint} /></label>
         <select id="a-group" data-hint="group" value={form.wa_group_jid} onChange={set("wa_group_jid")}>
-          <option value="">{wa.group.name} (default)</option>
-          {groupChoices.filter((g) => g.jid !== wa.group.jid).map((g) => <option key={g.jid} value={g.jid}>{g.name}</option>)}
+          {/* No silent default: the admin picks the group, so the post lands where they mean. */}
+          {!form.wa_group_jid && <option value="" disabled>Pick a group</option>}
+          {groupChoices.map((g) => <option key={g.jid} value={g.jid}>{g.name}</option>)}
         </select>
         <HintText id="group" hint={hint} />
       </>}

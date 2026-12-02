@@ -255,6 +255,8 @@ export function updateRide(clubId, rideId, input, actorId = null) {
 
     if (changes.status === "published") { addLead(updated); enqueueRideEvent(updated, "ride_published"); }
     else if (changes.status === "cancelled" && ride.status === "published") enqueueRideEvent(updated, "ride_cancelled");
+    // Moved to another group: post it there in full, as new (the old group's post stays).
+    else if (ride.status === "published" && updated.status === "published" && changes.wa_group_jid) enqueueRideEvent(updated, "ride_published");
     else if (ride.status === "published" && updated.status === "published") {
       if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
       if ("capacity" in changes) enqueueRiderList(updated);
