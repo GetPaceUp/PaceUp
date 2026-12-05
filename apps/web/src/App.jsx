@@ -7,6 +7,7 @@ import { PeoplePanel } from "./People.jsx";
 import { ResetPage } from "./PasswordReset.jsx";
 import { StartPage, SignupPage } from "./Start.jsx";
 import AlertsCard from "./AlertsCard.jsx";
+import { HomePitch } from "./Pitch.jsx";
 import { JoinRequestPage } from "./JoinRequest.jsx";
 import { useEffect, useState } from "react";
 
@@ -79,7 +80,7 @@ export default function App() {
     // Signed in from an "Add them" link: back to it.
     if (next && /^\/m\/[A-Za-z0-9_-]{8,20}$/.test(next)) { window.location.href = next; return true; }
     // Signed in from the club set-up page: back to it.
-    if (next && /^\/start(\?club=[A-Za-z0-9._~%-]{1,200})?$/.test(next)) { window.location.href = next; return true; }
+    if (next && /^\/start(\?(club|from)=[A-Za-z0-9._~%-]{1,200}(&(club|from)=[A-Za-z0-9._~%-]{1,200})?)?$/.test(next)) { window.location.href = next; return true; }
     return false;
   }
   useEffect(() => {
@@ -170,13 +171,9 @@ export default function App() {
       </nav>
       {!user ? (
         <section className="auth-layout">
-          <div className="hero">
-            <p className="eyebrow">YOUR PEOPLE. YOUR PACE. YOUR CLUB.</p>
-            <h1>Good things happen<br /><span>when we move together.</span></h1>
-            <p className="hero-copy">A simple home for sports communities to organise activities, bring members together and make showing up easier.</p>
-          </div>
+          <HomePitch />
           <section className="workspace auth-card">
-            <div className="section-heading"><div><p className="eyebrow">{inviteToken ? "YOU HAVE AN INVITATION" : mode === "register" ? "GET STARTED" : "WELCOME BACK"}</p><h2>{mode === "register" ? "Create your account" : "Sign in"}</h2></div></div>
+            <div className="section-heading"><div><p className="eyebrow">{inviteToken ? "YOU HAVE AN INVITATION" : mode === "register" ? "GET STARTED" : "CLUB OWNERS AND ADMINS"}</p><h2>{mode === "register" ? "Create your account" : "Sign in"}</h2></div></div>
             {!useEmail ? <>
               <PhoneAuth key={mode} mode={mode} inviteToken={inviteToken} onDone={(data) => {
                 if (returnToNext()) return;
@@ -199,6 +196,7 @@ export default function App() {
             {mode === "login" && !forgot && <p className="auth-switch"><button type="button" className="text-button" onClick={() => setForgot(true)}>Forgot password?</button></p>}
             </>}
             <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to PaceUp?"} <button type="button" className="text-button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create an account"}</button></p>
+            {!inviteToken && <p className="athlete-note">Joining an activity? No sign-in needed. Just tap its link in WhatsApp.</p>}
             <p className="endorse-line">PaceUp by Feet and Pedals</p>
           </section>
         </section>

@@ -1,3 +1,4 @@
+import { ActivityPitch } from "./Pitch.jsx";
 import { useEffect, useState } from "react";
 import { NoShowMarker, NoShowBadge } from "./NoShows.jsx";
 import { MostRegular } from "./Regulars.jsx";
@@ -621,6 +622,8 @@ export function RidePage({ code }) {
       {ride.viewer.admin && ride.absent?.open
         ? <NoShowMarker ride={ride} onChange={setRide} />
         : <Participants ride={ride} busy={busy} onRemove={removeParticipant} />}
+      {/* Sell PaceUp to athletes once they're in (or joining is over); never to the club's own admins. */}
+      {!ride.viewer.admin && ride.status !== "draft" && (ride.my_rsvp || !ride.joining_open) && <ActivityPitch />}
       {!ride.viewer.admin && ride.started && new URLSearchParams(window.location.search).has("absent") &&
         <p className="panel-copy"><a href={`/?next=${encodeURIComponent(`/r/${code}?absent`)}`}>Sign in as a club admin</a> to mark who didn't turn up.</p>}
 
