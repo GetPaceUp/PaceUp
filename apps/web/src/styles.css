@@ -318,3 +318,9 @@ label.check input { width: auto; margin: 0; }
 .hint-text::before{content:"";position:absolute;top:-6px;left:22px;border:6px solid transparent;border-top:0;border-bottom-color:#18231e}
 .add-midway-row,.check-row{display:flex;align-items:center;justify-content:center;gap:2px}
 .check-row{justify-content:flex-start}
+/* Sales pitch: signed-out home + activity page after joining */
+.pitch h1{margin-bottom:22px}.pitch-points{list-style:none;padding:0;margin:0 0 18px;display:grid;gap:10px;font-size:16px;color:#34463b}.pitch-points b{display:inline-block;width:28px}
+.pitch-free{font-weight:700;color:#315f3d;margin:0 0 18px;font-size:16px}.pitch-button{min-width:260px}
+.athlete-note{margin:18px 0 0;padding:12px 14px;border-radius:8px;background:#f5f6f2;font-size:13px;color:#5d6a62;text-align:center}
+.pitch-card{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px;padding:16px;border-radius:10px;background:#fff4ee;border:1px solid #f6d9cb}.pitch-card p{margin:0;font-size:13px;line-height:1.5;color:#5d6a62}.pitch-card b{color:#18231e;font-size:14px}.pitch-card .button-link{flex:none;padding:10px 14px;font-size:13px;background:#e46f45;color:#fff}
+@media(max-width:800px){.pitch-button{width:100%}}
