@@ -461,6 +461,26 @@ test("bike type and ride style: cycling only, cleared when the type changes", as
   assert.ok(code);
 });
 
+test("surface, level or water: one choice per type, cleared when the type changes", async () => {
+  const run = await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, category: "running", variant: "trail" } });
+  assert.equal(run.statusCode, 201, run.body);
+  const { id } = run.json().ride;
+  assert.equal(run.json().ride.variant, "trail");
+  const hike = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { category: "hiking" } });
+  assert.equal(hike.json().ride.variant, null, "a run's surface doesn't carry over to a hike");
+  const hard = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { variant: "hard" } });
+  assert.equal(hard.json().ride.variant, "hard");
+  const swim = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { category: "swimming" } });
+  assert.equal(swim.json().ride.variant, "pool", "a swim is in a pool unless set");
+  const open = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { variant: "open_water" } });
+  assert.equal(open.json().ride.variant, "open_water");
+  const ride = await call("PATCH", `/api/clubs/${clubId}/rides/${id}`, { cookie: owner.cookie, payload: { category: "cycling" } });
+  assert.equal(ride.json().ride.variant, null);
+  const wrong = await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, category: "running", variant: "hard" } });
+  assert.equal(wrong.json().ride.variant, null, "a choice from another type is dropped");
+  assert.equal((await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, category: "running", variant: "lava" } })).statusCode, 400);
+});
+
 test("destination map link: optional, kept on its own, cleared when emptied", async () => {
   const created = await call("POST", `/api/clubs/${clubId}/rides`, { cookie: owner.cookie, payload: { ...rideBody, destination_map_url: "https://maps.app.goo.gl/d" } });
   assert.equal(created.statusCode, 201, created.body);

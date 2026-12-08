@@ -28,8 +28,35 @@ const cat = (a) => CATEGORIES[a.category] || CATEGORIES.other;
 export const BIKE_TYPES = { mtb_hybrid: "MTB/Hybrid", mtb: "MTB only", road: "Road bike", any: "Any bike" };
 export const RIDE_STYLES = { no_drop: "No-drop", racing: "Racing", drafting: "Drafting", trails: "Trails" };
 const CYCLING_NOTE = "*Note: Helmets, spare tube, front and back lights compulsory. Hydration, nutrition and some cash suggested.*";
+// One choice for running (surface), hiking (level) and swimming (water); none for other types.
+export const VARIANTS = {
+  running: { label: "Surface", hint: "surface", options: { road: "Road", trail: "Trail", track: "Track" } },
+  hiking: { label: "Level", hint: "level", options: { easy: "Easy", moderate: "Moderate", hard: "Hard" } },
+  swimming: { label: "Water", hint: "water", options: { pool: "Pool", open_water: "Open water" } }
+};
+// The last line of every post: a short safety note for the activity type (none for "other").
+const SAFETY_NOTES = {
+  cycling: CYCLING_NOTE,
+  running: "*Note: Carry water. Wear something bright or reflective in the dark.*",
+  hiking: "*Note: Shoes with good grip, 2 litres of water and snacks compulsory. Stay with the group.*",
+  swimming: "*Note: Swim cap and goggles compulsory.*",
+  open_water: "*Note: Bright swim cap and tow float compulsory. Never swim alone.*",
+  triathlon: "*Note: Helmet compulsory on the bike. Bright swim cap and tow float in open water. Hydration and nutrition suggested.*"
+};
+const safetyNote = (a) => (a.category === "swimming" && a.variant === "open_water" ? SAFETY_NOTES.open_water : SAFETY_NOTES[a.category] || null);
 /** "Road bike · No-drop", or null. */
 export const bikeText = (a) => a.category !== "cycling" ? null : [BIKE_TYPES[a.bike_type], RIDE_STYLES[a.ride_style]].filter(Boolean).join(" · ") || null;
+/** "Trail" (running), "Moderate" (hiking), "Open water" (swimming), or null. */
+export const variantText = (a) => VARIANTS[a.category]?.options[a.variant] || null;
+const VARIANT_EMOJI = { running: "👟", hiking: "⛰️", swimming: "🌊" };
+// Pace and distance examples in each type's own units.
+const PACE_EXAMPLE = { cycling: "e.g. 25 km/h", running: "e.g. 6:00/km", hiking: "e.g. 3 km/h", swimming: "e.g. 2:00/100 m" };
+const DISTANCE_EXAMPLE = { cycling: "e.g. 40", running: "e.g. 10", hiking: "e.g. 12", swimming: "e.g. 1.5", triathlon: "e.g. 25" };
+const PACE_HINT = {
+  cycling: "Average speed, e.g. 25-28. Helps people pick the right one.",
+  running: "Minutes per km, e.g. 6:00-6:30. Helps people pick the right one.",
+  swimming: "Minutes per 100 m, e.g. 2:00. Helps people pick the right one."
+};
 // Always 12-hour with AM/PM: "5:30" alone is ambiguous for a dawn ride.
 const timeOnly = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 const PACE_UNIT = { cycling: "km/h", running: "min/km", hiking: "km/h", swimming: "min/100 m", triathlon: "", other: "" };
@@ -53,8 +80,9 @@ export function shareText(ride) {
   const lines = [`${cat(ride).emoji} *${ride.title}*`, when(ride.starts_at), `📍 ${ride.meeting_point}`];
   if (details) lines.push(details);
   if (bikeText(ride)) lines.push(`🚲 ${bikeText(ride)}`);
+  if (variantText(ride)) lines.push(`${VARIANT_EMOJI[ride.category]} ${variantText(ride)}`);
   lines.push("", "Tap to say you're in:", rideUrl(ride.code));
-  if (ride.category === "cycling") lines.push("", CYCLING_NOTE);
+  if (safetyNote(ride)) lines.push("", safetyNote(ride));
   return lines.join("\n");
 }
 const whatsappLink = (ride) => `https://wa.me/?text=${encodeURIComponent(shareText(ride))}`;
@@ -73,12 +101,12 @@ function ShareButtons({ ride }) {
 
 // ---------------------------------------------------------------- create / edit form
 
-const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", capacity: "", notes: "", wa_group_jid: "" };
+const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_group_jid: "" };
 const minutesBetween = (a, b) => { const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number); return (bh * 60 + bm) - (ah * 60 + am); };
 const addMinutes = (time, min) => { const t = time.split(":").map(Number); const total = t[0] * 60 + t[1] + min; return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`; };
 const formFrom = (r) => ({
   title: r.title, category: r.category || "other", date: localDate(r.starts_at), time: localTime(r.starts_at), meeting_point: r.meeting_point,
-  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || ""
+  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || ""
 });
 
 // ⓘ hints: one line per field and button. Tap ⓘ to open or close one.
@@ -91,8 +119,11 @@ const HINTS = {
   map: "Paste a Google Maps link so nobody gets lost.",
   midway: "For people who join on the way: a second place and time.",
   distance: "Total distance in km.",
-  pace: "Average speed, e.g. 25-28. Helps people pick the right one.",
+  pace: "How fast you'll go. Helps people pick the right one.",
   bike: "Which bikes suit this route.",
+  surface: "Road, trail or track, so people wear the right shoes.",
+  level: "How tough it is, so people can pick the right one.",
+  water: "Pool or open water. Sets the safety note in the WhatsApp post.",
   style: "No-drop: nobody is left behind. Racing: full gas. Drafting: ride close in a line. Trails: off-road.",
   group: "Which WhatsApp group gets the post.",
   notes: "Anything else: what to bring, café stop, regroup points.",
@@ -145,7 +176,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     setShowMid(Boolean(t.meeting_point_2));
     setForm((f) => ({ ...f, title: t.title ?? "", category: t.category || f.category, meeting_point: t.meeting_point ?? "", map_url: t.map_url ?? "",
       mid_point: t.meeting_point_2 ?? "", mid_map: t.map_url_2 ?? "", dest_map: t.destination_map_url ?? "", mid_time: t.meeting_point_2 && t.midway_offset_min != null && f.time ? addMinutes(f.time, t.midway_offset_min) : "",
-      distance_km: t.distance_km ?? "", pace: t.pace ?? "", bike_type: t.bike_type || "mtb_hybrid", ride_style: t.ride_style ?? "", notes: t.notes ?? "", capacity: t.capacity ?? "", wa_group_jid: t.wa_group_jid || "" }));
+      distance_km: t.distance_km ?? "", pace: t.pace ?? "", bike_type: t.bike_type || "mtb_hybrid", ride_style: t.ride_style ?? "", variant: t.variant ?? "", notes: t.notes ?? "", capacity: t.capacity ?? "", wa_group_jid: t.wa_group_jid || "" }));
     setTemplateName(t.name);
   }
   async function renameTemplate() {
@@ -160,7 +191,8 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
   }
   const mid = showMid && form.mid_point.trim();
   const cycling = form.category === "cycling";
-  const bike = { bike_type: cycling ? form.bike_type || null : null, ride_style: cycling ? form.ride_style || null : null };
+  const variant = VARIANTS[form.category];
+  const bike = { bike_type: cycling ? form.bike_type || null : null, ride_style: cycling ? form.ride_style || null : null, variant: variant ? form.variant || null : null };
   async function storeTemplate() {
     const body = { name: templateName, title: form.title, category: form.category, meeting_point: form.meeting_point, map_url: form.map_url || null, pace: form.pace || null, ...bike,
       notes: form.notes || null, distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
@@ -221,7 +253,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
       <label htmlFor="a-cat">Type</label>
       <div className="cat-row" id="a-cat" role="radiogroup" data-hint="type">
         {Object.entries(CATEGORIES).map(([key, c]) => (
-          <button key={key} type="button" role="radio" aria-checked={form.category === key} className={form.category === key ? "cat-chip on" : "cat-chip"} onClick={() => setForm((f) => ({ ...f, category: key }))}>{c.emoji} {c.label}</button>
+          <button key={key} type="button" role="radio" aria-checked={form.category === key} className={form.category === key ? "cat-chip on" : "cat-chip"} onClick={() => setForm((f) => ({ ...f, category: key, variant: f.category === key ? f.variant : "" }))}>{c.emoji} {c.label}</button>
         ))}
       </div>
       <HintText id="type" hint={hint} />
@@ -250,10 +282,18 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
           </div>
         : <><div className="add-midway-row"><button type="button" className="text-button add-midway" data-hint="midway" onClick={() => setShowMid(true)}>+ Add a midway meeting point</button><Info id="midway" hint={hint} setHint={setHint} /></div><HintText id="midway" hint={hint} /></>}
       <div className="two-col">
-        <div><label htmlFor="a-km">Distance (km)</label><input id="a-km" data-hint="distance" type="number" min="0" max="1000" step="0.1" inputMode="decimal" placeholder="e.g. 40" value={form.distance_km} onChange={set("distance_km")} /></div>
-        <div><label htmlFor="a-pace">Pace</label><input id="a-pace" data-hint="pace" value={form.pace} onChange={set("pace")} placeholder={form.category === "running" ? "e.g. 6:00/km" : "e.g. 25 km/h"} maxLength={60} /></div>
+        <div><label htmlFor="a-km">Distance (km)</label><input id="a-km" data-hint="distance" type="number" min="0" max="1000" step="0.1" inputMode="decimal" placeholder={DISTANCE_EXAMPLE[form.category] || "e.g. 5"} value={form.distance_km} onChange={set("distance_km")} /></div>
+        <div><label htmlFor="a-pace">Pace</label><input id="a-pace" data-hint="pace" value={form.pace} onChange={set("pace")} placeholder={PACE_EXAMPLE[form.category] || "e.g. Easy"} maxLength={60} /></div>
       </div>
-      <HintText id="distance" hint={hint} /><HintText id="pace" hint={hint} />
+      <HintText id="distance" hint={hint} />{hint === "pace" && <p className="hint-text" role="note">{PACE_HINT[form.category] || HINTS.pace}</p>}
+      {variant && <>
+        <label htmlFor="a-variant">{variant.label}</label>
+          <select id="a-variant" data-hint={variant.hint} value={form.variant || (form.category === "swimming" ? "pool" : "")} onChange={set("variant")}>
+            {form.category !== "swimming" && <option value="">Pick one</option>}
+            {Object.entries(variant.options).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        <HintText id={variant.hint} hint={hint} />
+      </>}
       {cycling && <>
         <label htmlFor="a-bike">Bike</label>
           <select id="a-bike" data-hint="bike" value={form.bike_type} onChange={set("bike_type")}>
@@ -591,6 +631,7 @@ export function RidePage({ code }) {
         {ride.destination_map_url && <div><dt>Destination</dt><dd><a href={ride.destination_map_url} target="_blank" rel="noreferrer">Open in Maps</a></dd></div>}
         {(ride.distance_km || ride.pace) && <div><dt>Distance</dt><dd>{[ride.distance_km && `${ride.distance_km} km`, paceText(ride.pace, ride.category)].filter(Boolean).join(" · ")}</dd></div>}
         {bikeText(ride) && <div><dt>Bike</dt><dd>{bikeText(ride)}</dd></div>}
+        {variantText(ride) && <div><dt>{VARIANTS[ride.category].label}</dt><dd>{variantText(ride)}</dd></div>}
         <div><dt>Organiser</dt><dd>{ride.club.name}</dd></div>
         {ride.organiser && <div><dt>Lead</dt><dd>{ride.organiser.name}</dd></div>}
         {ride.notes && <div><dt>Notes</dt><dd className="ride-notes">{ride.notes}</dd></div>}

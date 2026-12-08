@@ -51,6 +51,21 @@ test("a cycling post shows bike and ride style on one line; other types never do
   assert.doesNotMatch(ridePublishedText({ ...plain, bike_type: null, ride_style: null }, []), /🚲/);
 });
 
+test("every type but other ends with its own safety note; surface, level and water get one line", () => {
+  const plain = { ...ride, meeting_point_2: null, meeting_at_2: null, map_url_2: null };
+  const last = (r) => ridePublishedText({ ...plain, ...r }, []).split("\n").at(-1);
+  assert.equal(last({ category: "running" }), "*Note: Carry water. Wear something bright or reflective in the dark.*");
+  assert.equal(last({ category: "hiking" }), "*Note: Shoes with good grip, 2 litres of water and snacks compulsory. Stay with the group.*");
+  assert.equal(last({ category: "swimming", variant: "pool" }), "*Note: Swim cap and goggles compulsory.*");
+  assert.equal(last({ category: "swimming", variant: "open_water" }), "*Note: Bright swim cap and tow float compulsory. Never swim alone.*");
+  assert.match(last({ category: "triathlon" }), /^\*Note: Helmet compulsory on the bike\./);
+  assert.equal(last({ category: "other" }), "No need to copy/paste this list, it updates itself.");
+  assert.match(ridePublishedText({ ...plain, category: "running", variant: "trail" }, []), /\n35 km\n👟 Trail\nOrganiser/);
+  assert.match(ridePublishedText({ ...plain, category: "hiking", variant: "moderate" }, []), /\n⛰️ Level: Moderate\n/);
+  assert.match(ridePublishedText({ ...plain, category: "swimming", variant: "open_water" }, []), /\n🌊 Open water\n/);
+  assert.doesNotMatch(ridePublishedText({ ...plain, category: "running", variant: "hard" }, []), /⛰️|👟/);
+});
+
 test("the destination pin sits right under the title, no label; no pin shows nothing", () => {
   const text = ridePublishedText({ ...ride, destination: "Damdama Lake", destination_map_url: "https://maps.app.goo.gl/c" }, []);
   assert.match(text, /^🚴 \*New ride: Pathways ride\*\n🗺️ https:\/\/maps\.app\.goo\.gl\/c\nSat 21 Nov\n📍 Xavier's/);
