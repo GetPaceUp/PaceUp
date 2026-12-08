@@ -958,6 +958,15 @@ export const migrations = [
         ALTER TABLE whatsapp_direct ADD COLUMN not_before TEXT;
       `);
     }
+  },
+  {
+    id: 42,
+    name: "media_prompt_today_ride",
+    up(db) {
+      // One-off (Boss, 8 Dec): the photo prompt shipped after "Tuesday Pandala Ritual" had started, so it was
+      // marked handled. Let the normal prompt rules (media-prompts.js) run for it now.
+      db.prepare("UPDATE rides SET media_prompt_at = NULL WHERE share_code = '2WapJypieFG3'").run();
+    }
   }
 ];
 export function pendingMigrations(db) {
