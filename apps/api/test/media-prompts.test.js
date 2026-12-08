@@ -40,7 +40,7 @@ test("fewer than 10 present: one private message each, paced, with the link and 
   const rows = direct();
   assert.equal(rows.length, 3);
   assert.ok(rows[0].text.startsWith("Hi Rahul!"));
-  assert.ok(rows[0].text.includes(`/r/${r.code}`));
+  assert.ok(rows[0].text.includes(`/r/${r.code}/photos`));
   assert.ok(rows[0].text.endsWith("Kept for 1 day only."));
   assert.ok(!/STOP/i.test(rows[0].text));
   const gaps = rows.slice(1).map((x, i) => new Date(x.not_before) - new Date(rows[i].not_before));

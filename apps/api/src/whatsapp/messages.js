@@ -145,9 +145,10 @@ export function rideCancelledText(ride) {
   return lines.join("\n");
 }
 
-export const mediaText = (ride) => `📸 *${ride.title}* photos and videos: add yours in full quality, or download everyone's. Here for 1 day:\n${rideLink(ride)}`;
+export const photosLink = (ride) => `${rideLink(ride)}/photos`;
+export const mediaText = (ride) => `📸 *${ride.title}* photos and videos: add yours in full quality, or download everyone's. Here for 1 day:\n${photosLink(ride)}`;
 export const mediaDirectText = (ride, name) => {
   const first = String(name || "").trim().split(/\s+/)[0];
-  return `Hi${first ? ` ${first}` : ""}! 🙌 Thanks for joining *${ride.title}*.\n\n📸 Add your photos and videos in full quality, or grab everyone else's:\n${rideLink(ride)}\n\nKept for 1 day only.`;
+  return `Hi${first ? ` ${first}` : ""}! 🙌 Thanks for joining *${ride.title}*.\n\n📸 Add your photos and videos in full quality, or grab everyone else's:\n${photosLink(ride)}\n\nKept for 1 day only.`;
 };
 export const testText = (clubName) => `✅ PaceUp is connected. ${clubName} activities and participant lists will be posted in this group.`;

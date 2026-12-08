@@ -664,7 +664,7 @@ export function RidePage({ code }) {
       {ride.viewer.admin && ride.absent?.open
         ? <NoShowMarker ride={ride} onChange={setRide} />
         : <Participants ride={ride} busy={busy} onRemove={removeParticipant} />}
-      {ride.media && <MediaBlock code={code} title={ride.title} initial={ride.media} />}
+      {ride.media && <MediaBlock code={code} title={ride.title} initial={ride.media} peek />}
       {/* Sell PaceUp to athletes once they're in (or joining is over); never to the club's own admins. */}
       {!ride.viewer.admin && ride.status !== "draft" && (ride.my_rsvp || !ride.joining_open) && <ActivityPitch />}
       {!ride.viewer.admin && ride.started && new URLSearchParams(window.location.search).has("absent") &&

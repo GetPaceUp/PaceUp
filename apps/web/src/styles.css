@@ -336,3 +336,5 @@ label.check input { width: auto; margin: 0; }
 .media-pic{display:grid;place-items:center;min-height:0;overflow:hidden}.media-pic img,.media-pic video{max-width:100%;max-height:100%;object-fit:contain}
 .media-viewer footer{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;padding:16px 16px 28px;color:#fff}.media-viewer footer .secondary-button{background:#26302b;color:#ffb39a}
 .no-preview{position:absolute;inset:0;display:grid;place-items:center;font-size:30px;background:#e4e9e1}.media-broken{color:#d9ded9;text-align:center;font-size:14px;line-height:1.6;padding:24px}
+.photos-title{font:800 28px Manrope,sans-serif;letter-spacing:-1px;margin:4px 0 0}.photos-page{border-top:0;padding-top:0}.back-link{display:block;text-align:center;color:#7b877f;margin-top:18px;font-size:14px;text-decoration:none}a.photo-grid{text-decoration:none;color:inherit}.photos .button-link{display:flex;align-items:center;justify-content:center;text-decoration:none;font-weight:700;border-radius:12px}
+.photos-page .photos-head{justify-content:flex-end;margin-bottom:-6px}.photos-title{margin-bottom:4px}.eyebrow+.photos-title{margin-top:-6px}

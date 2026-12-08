@@ -1,5 +1,6 @@
 import SuperAdmin from "./SuperAdmin.jsx";
 import { ClubRides, RidePage } from "./Rides.jsx";
+import { PhotosPage } from "./Media.jsx";
 import { WhatsAppPanel, LinkStrip } from "./WhatsApp.jsx";
 import { RosterPanel, MembersCard } from "./Roster.jsx";
 import { PhoneAuth, AddPhone, ForgotPassword, phoneText } from "./Auth.jsx";
@@ -15,6 +16,8 @@ const emptyForm = { name: "", email: "", password: "" };
 
 export default function App() {
   if (window.location.pathname === "/superadmin") return <SuperAdmin />;
+  const photosMatch = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]{6,16})\/photos\/?$/);
+  if (photosMatch) return <PhotosPage code={photosMatch[1]} />;
   const rideMatch = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]{6,16})$/);
   if (rideMatch) return <RidePage code={rideMatch[1]} />;
   const joinMatch = window.location.pathname.match(/^\/m\/([A-Za-z0-9_-]{8,20})$/);
