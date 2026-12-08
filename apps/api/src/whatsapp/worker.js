@@ -16,6 +16,7 @@ import { setGroupNumbers } from "../members-only.js";
 import { markClubLive } from "../directory.js";
 import { signupLinked } from "../signup.js";
 import { queueNoShowNudges } from "../no-shows.js";
+import { queueMediaPrompts } from "../media-prompts.js";
 import { queueGuideNudges } from "../guide.js";
 import { regularsText } from "../regulars.js";
 import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName } from "./messages.js";
@@ -306,7 +307,10 @@ export class WhatsAppWorker {
   async deliverDirect() {
     const now = iso(Date.now());
     db.prepare("UPDATE whatsapp_direct SET status = 'failed', last_error = COALESCE(last_error, 'expired before sending') WHERE status = 'pending' AND expires_at <= ?").run(now);
-    for (const msg of db.prepare("SELECT * FROM whatsapp_direct WHERE status = 'pending' ORDER BY created_at LIMIT 20").all()) {
+    const hour = Number(new Date().toLocaleString("en-GB", { timeZone: process.env.PACEUP_TIMEZONE || "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }));
+    const night = hour >= 22 || hour < 7;
+    for (const msg of db.prepare("SELECT * FROM whatsapp_direct WHERE status = 'pending' AND (not_before IS NULL OR not_before <= ?) ORDER BY created_at LIMIT 20").all(now)) {
+      if (msg.kind === "media" && night) continue; // paced prompts never go out at night
       const entry = this.sessions.get(msg.club_id);
       if (!entry?.open) continue; // waits (until it expires) for the number to reconnect
       try {
@@ -324,6 +328,9 @@ export class WhatsAppWorker {
     this.nudgedAt = Date.now();
     try { queueNoShowNudges(); }
     catch (error) { this.log.warn?.(`[whatsapp] could not queue no-show reminders: ${error.message}`); }
+    // The "add your photos and videos" prompt, a few hours after the start.
+    try { queueMediaPrompts(); }
+    catch (error) { this.log.warn?.(`[whatsapp] could not queue photo prompts: ${error.message}`); }
     // A new admin's one "ready for your first activity?" message, from the club's own number.
     try { queueGuideNudges(); }
     catch (error) { this.log.warn?.(`[whatsapp] could not queue first-activity nudges: ${error.message}`); }

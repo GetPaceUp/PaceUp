@@ -9,7 +9,6 @@ import { randomUUID, generateKeyPairSync, createPrivateKey, sign } from "node:cr
 import { db, DomainError, getClubMembership } from "./db.js";
 import { cleanPhone } from "./roster.js";
 import { memberByPhone } from "./members-only.js";
-import { enqueueMediaPost } from "./whatsapp/outbox.js";
 
 export const KEEP_MS = 24 * 60 * 60 * 1000;            // each file lives 1 day from upload
 export const UPLOAD_WINDOW_MS = 24 * 60 * 60 * 1000;   // uploads open from the start for 1 day
@@ -230,11 +229,7 @@ export async function finishUpload(code, id, { userId, deviceHash }) {
     db.prepare("UPDATE ride_media SET status = 'deleted' WHERE id = ?").run(m.id);
     throw new DomainError(413, "That file was bigger than it said.");
   }
-  const first = db.transaction(() => {
-    db.prepare("UPDATE ride_media SET status = 'ready', size = ?, ready_at = ? WHERE id = ? AND status = 'pending'").run(size, nowIso(), m.id);
-    return db.prepare("SELECT COUNT(*) AS n FROM ride_media WHERE ride_id = ? AND status = 'ready'").get(ride.id).n === 1;
-  }).immediate();
-  if (first) enqueueMediaPost(ride);
+  db.prepare("UPDATE ride_media SET status = 'ready', size = ?, ready_at = ? WHERE id = ? AND status = 'pending'").run(size, nowIso(), m.id);
   return mediaView(ride, { userId, deviceHash });
 }
 
