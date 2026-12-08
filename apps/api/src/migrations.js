@@ -943,6 +943,21 @@ export const migrations = [
       db.exec("ALTER TABLE rides ADD COLUMN variant TEXT;");
       db.exec("UPDATE rides SET variant = 'pool' WHERE category = 'swimming'");
     }
+  },
+  {
+    id: 41,
+    name: "media_prompts",
+    up(db) {
+      // The photo-upload prompt goes out once per activity, a few hours after the start. Activities that
+      // already started when this ships are marked handled so no one is messaged about old ones.
+      db.exec(`
+        ALTER TABLE rides ADD COLUMN media_prompt_at TEXT;
+        UPDATE rides SET media_prompt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE starts_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+        -- Paced one-to-one messages: when to send, and which kind (so the daily cap can count them).
+        ALTER TABLE whatsapp_direct ADD COLUMN kind TEXT;
+        ALTER TABLE whatsapp_direct ADD COLUMN not_before TEXT;
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

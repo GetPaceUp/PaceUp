@@ -75,7 +75,7 @@ export function enqueueRiderList(ride) {
   insert({ clubId: ride.club_id, rideId: ride.id, kind: "rider_list", notBefore: earliest + jitter(0, 15000) });
 }
 
-/** One line in the activity's group when its first photo or video goes up. Never twice. */
+/** One post in the activity's group asking people to add photos and videos (media-prompts.js). Never twice. */
 export function enqueueMediaPost(ride) {
   if (!postingConfigured(ride.club_id) || !ride.wa_group_jid) return;
   if (db.prepare("SELECT 1 FROM outbox WHERE ride_id = ? AND kind = 'media'").get(ride.id)) return;
