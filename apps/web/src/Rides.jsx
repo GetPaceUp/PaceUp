@@ -2,6 +2,7 @@ import { ActivityPitch } from "./Pitch.jsx";
 import { useEffect, useState } from "react";
 import { NoShowMarker, NoShowBadge } from "./NoShows.jsx";
 import { MostRegular } from "./Regulars.jsx";
+import { MediaBlock } from "./Media.jsx";
 import { GettingStarted, LiveNow, formTip } from "./Guide.jsx";
 
 export const api = async (url, options = {}) => {
@@ -622,6 +623,7 @@ export function RidePage({ code }) {
       {ride.viewer.admin && ride.absent?.open
         ? <NoShowMarker ride={ride} onChange={setRide} />
         : <Participants ride={ride} busy={busy} onRemove={removeParticipant} />}
+      {ride.media && <MediaBlock code={code} title={ride.title} initial={ride.media} />}
       {/* Sell PaceUp to athletes once they're in (or joining is over); never to the club's own admins. */}
       {!ride.viewer.admin && ride.status !== "draft" && (ride.my_rsvp || !ride.joining_open) && <ActivityPitch />}
       {!ride.viewer.admin && ride.started && new URLSearchParams(window.location.search).has("absent") &&

@@ -130,4 +130,5 @@ export function rideCancelledText(ride) {
   return lines.join("\n");
 }
 
+export const mediaText = (ride) => `📸 *${ride.title}* photos and videos are up, full quality. Add yours or download, here for 1 day:\n${rideLink(ride)}`;
 export const testText = (clubName) => `✅ PaceUp is connected. ${clubName} activities and participant lists will be posted in this group.`;

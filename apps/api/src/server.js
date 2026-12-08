@@ -12,6 +12,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { codeVersion } from "./version.js";
 import { whatsappHealth } from "./whatsapp/health.js";
 import { registerRideRoutes } from "./rides.js";
+import { purgeMedia } from "./media.js";
 import { registerMembersOnlyRoutes } from "./members-only.js";
 import { registerRegularsRoutes } from "./regulars.js";
 import { registerRosterRoutes } from "./roster.js";
@@ -237,6 +238,9 @@ export async function buildApp(options = {}) {
   }
   registerSignupRoutes(app, { setSession, requirePlatformAdmin, authLimit, signedInUser });
   // Clubs held at /start for 14 days without linking WhatsApp are released for the real owner.
+  const mediaTimer = options.purgeMedia === false ? null : setInterval(() => { purgeMedia().catch((error) => app.log.error(error)); }, 60 * 60 * 1000);
+  mediaTimer?.unref();
+  app.addHook("onClose", async () => clearInterval(mediaTimer));
   const releaseTimer = setInterval(() => { try { releaseStaleSignups(); } catch (error) { app.log.error(error); } }, 10 * 60 * 1000);
   // Phone alerts queued by the API or the WhatsApp worker go out within a few seconds.
   const pushTimer = sendPushes ? setInterval(() => { sendQueuedPushes().catch((error) => app.log.error(error)); }, 5000) : null;

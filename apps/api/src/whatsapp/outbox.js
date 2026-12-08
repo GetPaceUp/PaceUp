@@ -75,6 +75,13 @@ export function enqueueRiderList(ride) {
   insert({ clubId: ride.club_id, rideId: ride.id, kind: "rider_list", notBefore: earliest + jitter(0, 15000) });
 }
 
+/** One line in the activity's group when its first photo or video goes up. Never twice. */
+export function enqueueMediaPost(ride) {
+  if (!postingConfigured(ride.club_id) || !ride.wa_group_jid) return;
+  if (db.prepare("SELECT 1 FROM outbox WHERE ride_id = ? AND kind = 'media'").get(ride.id)) return;
+  insert({ clubId: ride.club_id, rideId: ride.id, kind: "media", notBefore: Date.now() + jitter(20000, 60000) });
+}
+
 export function enqueueTest(clubId) {
   insert({ clubId, kind: "test", notBefore: Date.now() });
 }
