@@ -67,7 +67,7 @@ export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
     const url = new URL(request.url);
-    const m = url.pathname.match(/^\/(o|m)\/(media\/[0-9a-f-]{36}\/[0-9a-f-]{36}(?:\.t\.jpg)?)$/);
+    const m = url.pathname.match(/^\/(o|m)\/(media\/[0-9a-f-]{36}\/[0-9a-f-]{36}(?:\.[tv]\.jpg)?)$/);
     if (!m) return reply(request, "Not found", 404);
     const [, route, key] = m;
     const t = url.searchParams.get("t");
@@ -87,7 +87,7 @@ export default {
       obj.writeHttpMetadata(headers);
       headers.set("etag", obj.httpEtag);
       headers.set("accept-ranges", "bytes");
-      headers.set("cache-control", key.endsWith(".t.jpg") ? "private, max-age=86400" : "private, max-age=3600");
+      headers.set("cache-control", /\.[tv]\.jpg$/.test(key) ? "private, max-age=86400" : "private, max-age=3600");
       if (url.searchParams.get("dl") === "1" && ticket?.f) {
         const name = String(ticket.f).replace(/["\\\r\n]/g, "");
         headers.set("content-disposition", `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`);
@@ -113,7 +113,7 @@ export default {
       const ticket = await ticketFor(env, t, "put", key);
       if (!ticket) return reply(request, "Link expired. Try again.", 403);
       const size = Number(request.headers.get("content-length"));
-      const max = key.endsWith(".t.jpg") ? 2 * 1024 * 1024 : Math.min(ticket.m || 0, PART_MAX);
+      const max = /\.[tv]\.jpg$/.test(key) ? 4 * 1024 * 1024 : Math.min(ticket.m || 0, PART_MAX);
       if (!size || size > max) return reply(request, "Too big", 413);
       const type = request.headers.get("content-type") || "application/octet-stream";
       await env.MEDIA.put(key, request.body, { httpMetadata: { contentType: type } });
@@ -122,7 +122,7 @@ export default {
 
     if (route === "m") {
       const ticket = await ticketFor(env, t, "mpu", key);
-      if (!ticket || key.endsWith(".t.jpg")) return reply(request, "Link expired. Try again.", 403);
+      if (!ticket || /\.[tv]\.jpg$/.test(key)) return reply(request, "Link expired. Try again.", 403);
       const action = url.searchParams.get("a");
       const uploadId = url.searchParams.get("u");
       if (method === "POST" && action === "create") {

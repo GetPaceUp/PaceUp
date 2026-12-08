@@ -21,28 +21,51 @@ function put(url, body, type, onProgress) {
 }
 const withTicket = (base, route, key, ticket, query = "") => `${base}/${route}/${key}?t=${encodeURIComponent(ticket)}${query}`;
 
-/** A small preview made on the phone, so the grid loads fast. Returns a Blob or null. */
-async function makeThumb(file, kind) {
+const isHeic = (file) => /^image\/hei[cf]$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
+const jpeg = (canvas, q) => new Promise((ok) => canvas.toBlob(ok, "image/jpeg", q));
+function drawn(src, w, h, longEdge) {
+  const scale = Math.min(1, longEdge / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.getContext("2d").drawImage(src, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+/**
+ * Small previews made on the uploader's device, so the grid loads fast and any browser can show the photo.
+ * Returns { thumb, view } (Blobs or null). Only HEIC photos get a larger "view" JPEG: Chrome, Firefox and Android
+ * can't open the original, so the full-size view uses it (the download is always the untouched original).
+ */
+async function makePreviews(file, kind) {
   try {
-    let src, w, h, cleanup = () => {};
     if (kind === "photo") {
-      if (window.createImageBitmap) { const bmp = await createImageBitmap(file); src = bmp; w = bmp.width; h = bmp.height; cleanup = () => bmp.close(); }
-      else return null;
-    } else {
-      const url = URL.createObjectURL(file);
+      let bmp = null;
+      try { bmp = await createImageBitmap(file); } catch {}
+      if (!bmp && isHeic(file)) {
+        // This browser can't read HEIC: convert on the device (the converter is only downloaded when needed).
+        const { heicTo } = await import("heic-to");
+        const jpg = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 });
+        bmp = await createImageBitmap(jpg);
+      }
+      if (!bmp) return { thumb: null, view: null };
+      const thumb = await jpeg(drawn(bmp, bmp.width, bmp.height, 480), 0.78);
+      let view = null;
+      if (isHeic(file)) {
+        const big = drawn(bmp, bmp.width, bmp.height, 1600);
+        view = await jpeg(big, 0.82);
+        if (view && view.size > 3.5 * 1024 * 1024) view = await jpeg(big, 0.6);
+      }
+      bmp.close?.();
+      return { thumb, view };
+    }
+    const url = URL.createObjectURL(file);
+    try {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
       await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; setTimeout(no, 8000); });
       try { v.currentTime = Math.min(1, (v.duration || 1) / 2); await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 2000); }); } catch {}
-      src = v; w = v.videoWidth; h = v.videoHeight; cleanup = () => URL.revokeObjectURL(url);
-    }
-    const scale = Math.min(1, 480 / Math.max(w, h));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-    canvas.getContext("2d").drawImage(src, 0, 0, canvas.width, canvas.height);
-    cleanup();
-    return await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.78));
-  } catch { return null; }
+      return { thumb: await jpeg(drawn(v, v.videoWidth, v.videoHeight, 480), 0.78), view: null };
+    } finally { URL.revokeObjectURL(url); }
+  } catch { return { thumb: null, view: null }; }
 }
 function videoLength(file) {
   return new Promise((ok) => {
@@ -63,7 +86,7 @@ async function uploadOne(code, file, onProgress) {
   if (!kind) throw new Error("That file type isn't supported.");
   const duration = kind === "video" ? await videoLength(file) : null;
   const start = await api(`/api/r/${code}/media`, { method: "POST", body: JSON.stringify({ kind, mime: file.type, size: file.size, filename: file.name, duration }) });
-  const { id, base, key, thumb_key: thumbKey, ticket } = start;
+  const { id, base, key, thumb_key: thumbKey, view_key: viewKey, ticket } = start;
   if (file.size <= SINGLE_MAX) await put(withTicket(base, "o", key, ticket), file, file.type, onProgress);
   else {
     const created = await fetch(withTicket(base, "m", key, ticket, "&a=create"), { method: "POST", headers: { "Content-Type": file.type } });
@@ -80,8 +103,9 @@ async function uploadOne(code, file, onProgress) {
     const fin = await fetch(withTicket(base, "m", key, ticket, `&a=done&u=${uploadId}`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parts }) });
     if (!fin.ok) throw new Error("That upload didn't finish. Try again.");
   }
-  const thumb = await makeThumb(file, kind);
+  const { thumb, view } = await makePreviews(file, kind);
   if (thumb) { try { await put(withTicket(base, "o", thumbKey, ticket), thumb, "image/jpeg"); } catch {} }
+  if (view) { try { await put(withTicket(base, "o", viewKey, ticket), view, "image/jpeg"); } catch {} }
   return (await api(`/api/r/${code}/media/${id}/done`, { method: "POST" })).media;
 }
 
@@ -152,8 +176,17 @@ async function downloadItems(items, title) {
 
 // ---- the block on the activity page
 
+/** The grid picture. If there's no preview (or the browser can't show it) a plain tile stands in, so it is never a broken image. */
+function Thumb({ m }) {
+  const [state, setState] = useState("thumb"); // thumb -> full (photos the browser can show) -> none
+  if (state === "none") return <span className="no-preview">{m.kind === "video" ? "🎞️" : "🖼️"}</span>;
+  return <img src={state === "full" ? m.url : m.thumb_url} alt="" loading="lazy" onError={() => setState(state === "thumb" && m.kind === "photo" && !m.view_url ? "full" : "none")} />;
+}
+
 function Viewer({ items, index, onClose, onIndex, onDelete, onDownload, busy }) {
   const m = items[index];
+  const [brokenId, setBroken] = useState(null);
+  const broken = m && brokenId === m.id;
   useEffect(() => {
     const key = (e) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowRight" && index < items.length - 1) onIndex(index + 1); if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1); };
     window.addEventListener("keydown", key);
@@ -170,7 +203,13 @@ function Viewer({ items, index, onClose, onIndex, onDelete, onDownload, busy }) 
           <button type="button" className="text-button" disabled={index === items.length - 1} onClick={() => onIndex(index + 1)} aria-label="Next">›</button>
         </span>
       </header>
-      <div className="media-pic">{m.kind === "video" ? <video key={m.id} src={m.url} poster={m.thumb_url} controls playsInline autoPlay /> : <img key={m.id} src={m.url} alt="" />}</div>
+      <div className="media-pic">
+        {broken
+          ? <p className="media-broken">Can't show this {m.kind} here.<br />Download it to open it on your device.</p>
+          : m.kind === "video"
+            ? <video key={m.id} src={m.url} poster={m.thumb_url} controls playsInline autoPlay onError={() => setBroken(m.id)} />
+            : <img key={m.id} src={m.view_url || m.url} alt="" onError={() => setBroken(m.id)} />}
+      </div>
       <footer>
         <button type="button" disabled={busy} onClick={() => onDownload([m])}>{busy ? "Saving…" : "Download"}</button>
         {m.can_delete && <button type="button" className="secondary-button" disabled={busy} onClick={() => onDelete(m)}>Delete</button>}
@@ -276,7 +315,7 @@ export function MediaBlock({ code, title, initial }) {
       {items.length > 0 && <div className="photo-grid">
         {items.map((m, i) => (
           <button type="button" key={m.id} className={`ph${picked.has(m.id) ? " on" : ""}`} onClick={() => (selecting ? toggle(m.id) : setViewing(i))} aria-label={`${m.kind} by ${m.by}`}>
-            <img src={m.thumb_url} alt="" loading="lazy" onError={(e) => { if (e.currentTarget.dataset.full) return; e.currentTarget.dataset.full = "1"; if (m.kind === "photo") e.currentTarget.src = m.url; else e.currentTarget.style.visibility = "hidden"; }} />
+            <Thumb m={m} />
             {m.kind === "video" && <span className="vid">▶ {clock(m.duration_s)}</span>}
             {selecting && <span className="tick">{picked.has(m.id) ? "✓" : ""}</span>}
             <span className="who">{m.by}{m.mine ? " · you" : ""}</span>
