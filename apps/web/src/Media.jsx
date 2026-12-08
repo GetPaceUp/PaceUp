@@ -192,6 +192,33 @@ function Viewer({ items, index, onClose, onIndex, onDelete, onDownload, busy }) 
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [index, items.length]);
+  // Swipe left/right to move through the album: the picture follows the finger, then slides to the next one.
+  const touch = useRef(null);
+  const [drag, setDrag] = useState(0);
+  const [slide, setSlide] = useState(null); // "l" | "r": entry animation after a swipe
+  useEffect(() => { setDrag(0); }, [index]);
+  function onTouchStart(e) {
+    if (e.touches.length !== 1) { touch.current = null; return; }
+    const t = e.touches[0];
+    if (e.target.tagName === "VIDEO") { const r = e.target.getBoundingClientRect(); if (t.clientY > r.bottom - 64) { touch.current = null; return; } } // leave the video controls alone
+    touch.current = { x: t.clientX, y: t.clientY, locked: null };
+  }
+  function onTouchMove(e) {
+    const s = touch.current; if (!s) return;
+    const t = e.touches[0]; const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (s.locked === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) s.locked = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (s.locked !== "x") return;
+    const atEdge = (dx > 0 && index === 0) || (dx < 0 && index === items.length - 1);
+    setDrag(atEdge ? dx / 4 : dx);
+  }
+  function onTouchEnd() {
+    const s = touch.current; touch.current = null;
+    if (!s || s.locked !== "x") { setDrag(0); return; }
+    const w = window.innerWidth || 360;
+    if (drag < -Math.min(70, w / 4) && index < items.length - 1) { setSlide("r"); onIndex(index + 1); }
+    else if (drag > Math.min(70, w / 4) && index > 0) { setSlide("l"); onIndex(index - 1); }
+    else setDrag(0);
+  }
   if (!m) return null;
   return (
     <div className="media-viewer" role="dialog" aria-label="Photo">
@@ -203,12 +230,14 @@ function Viewer({ items, index, onClose, onIndex, onDelete, onDownload, busy }) 
           <button type="button" className="text-button" disabled={index === items.length - 1} onClick={() => onIndex(index + 1)} aria-label="Next">›</button>
         </span>
       </header>
-      <div className="media-pic">
+      <div className="media-pic" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+        <div key={m.id} className={`media-slide${drag ? " dragging" : ""}${!drag && slide ? ` in-${slide}` : ""}`} style={drag ? { transform: `translateX(${drag}px)` } : undefined}>
         {broken
           ? <p className="media-broken">Can't show this {m.kind} here.<br />Download it to open it on your device.</p>
           : m.kind === "video"
             ? <video key={m.id} src={m.url} poster={m.thumb_url} controls playsInline autoPlay onError={() => setBroken(m.id)} />
-            : <img key={m.id} src={m.view_url || m.url} alt="" onError={() => setBroken(m.id)} />}
+            : <img key={m.id} src={m.view_url || m.url} alt="" draggable={false} onError={() => setBroken(m.id)} />}
+        </div>
       </div>
       <footer>
         <button type="button" disabled={busy} onClick={() => onDownload([m])}>{busy ? "Saving…" : "Download"}</button>
