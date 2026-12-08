@@ -134,7 +134,7 @@ async function fetchFiles(items, onStep) {
   }
   return files;
 }
-function planBatches(files) {
+function packFiles(files) {
   const batches = [], loose = [];
   let cur = [];
   for (const f of files) {
@@ -144,6 +144,15 @@ function planBatches(files) {
   }
   if (cur.length) batches.push(cur);
   return { batches, loose };
+}
+const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+/** iPhone: photos share together, but several videos in one share often fail to save, so each video goes on its own. */
+function planBatches(files) {
+  if (!isIOS()) return packFiles(files);
+  const isVideo = (f) => f.type.startsWith("video/");
+  const plan = packFiles(files.filter((f) => !isVideo(f)));
+  for (const v of files.filter(isVideo)) { if (navigator.canShare({ files: [v] })) plan.batches.push([v]); else plan.loose.push(v); }
+  return plan;
 }
 async function saveLoose(files) { for (const f of files) { await saveBlob(f, f.name); await new Promise((ok) => setTimeout(ok, 400)); } }
 
