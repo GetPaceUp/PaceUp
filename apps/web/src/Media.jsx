@@ -239,7 +239,7 @@ function ClaimBox({ code, onClaimed }) {
   );
 }
 
-export function MediaBlock({ code, title, initial }) {
+export function MediaBlock({ code, title, initial, peek = false, page = false }) {
   const [media, setMedia] = useState(initial);
   const [uploads, setUploads] = useState([]); // [{ name, done, total, error }]
   const [selecting, setSelecting] = useState(false);
@@ -255,6 +255,18 @@ export function MediaBlock({ code, title, initial }) {
   }, [code, uploads]);
   if (!media) return null;
   const items = media.items;
+  if (peek) {
+    const href = `/r/${code}/photos`;
+    return (
+      <div className="photos">
+        <div className="photos-head"><h3>📸 Photos &amp; videos</h3></div>
+        {items.length > 0 && <a className="photo-grid" href={href} aria-label="Open photos page">
+          {items.slice(0, 3).map((m) => <span key={m.id} className="ph"><Thumb m={m} />{m.kind === "video" && <span className="vid">▶ {clock(m.duration_s)}</span>}</span>)}
+        </a>}
+        <a className={`big-button button-link ${items.length ? "secondary-button" : "primary-button"}`} href={href}>{items.length ? `Open photos page (${items.length})` : media.can_add ? "Add photos or videos" : "Open photos page"}</a>
+      </div>
+    );
+  }
   const uploading = uploads.some((u) => !u.error && u.done < u.total);
 
   async function add(fileList) {
@@ -290,9 +302,9 @@ export function MediaBlock({ code, title, initial }) {
   const chosen = items.filter((m) => picked.has(m.id));
 
   return (
-    <div className="photos">
+    <div className={page ? "photos photos-page" : "photos"}>
       <div className="photos-head">
-        <h3>📸 Photos &amp; videos</h3>
+        {page ? <span /> : <h3>📸 Photos &amp; videos</h3>}
         {items.length > 0 && (selecting
           ? <button type="button" className="text-button strong" onClick={() => { setSelecting(false); setPicked(new Set()); }}>Cancel</button>
           : <button type="button" className="text-button strong" onClick={() => setSelecting(true)}>Select</button>)}
@@ -327,5 +339,33 @@ export function MediaBlock({ code, title, initial }) {
         : <button type="button" className="secondary-button" disabled={busy} onClick={() => download(items)}>{busy ? "Saving…" : `Download all (${items.length})`}</button>)}
       {viewing != null && <Viewer items={items} index={Math.min(viewing, items.length - 1)} onClose={() => setViewing(null)} onIndex={setViewing} onDelete={remove} onDownload={download} busy={busy} />}
     </div>
+  );
+}
+
+/** The photos page people land on from the WhatsApp message: just upload and view, no scrolling past the activity. */
+export function PhotosPage({ code }) {
+  const [ride, setRide] = useState(null);
+  const [state, setState] = useState("loading");
+  useEffect(() => {
+    api(`/api/r/${code}`).then((d) => { setRide(d.ride); setState("ready"); }).catch((err) => setState(err.status === 404 ? "missing" : "error"));
+  }, [code]);
+  const when = ride && new Date(ride.starts_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }).toUpperCase();
+  return (
+    <main className="page-shell ride-shell">
+      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{ride?.club?.name?.toUpperCase() || ""}</span></nav>
+      <section className="workspace ride-card">
+        {state === "loading" && <p className="panel-copy">Loading…</p>}
+        {state === "missing" && <p className="panel-copy">We couldn't find that activity.</p>}
+        {state === "error" && <p className="panel-copy">Couldn't load this. Try again in a moment.</p>}
+        {state === "ready" && <>
+          <p className="eyebrow">{ride.title.toUpperCase()} · {when}</p>
+          <h1 className="photos-title">📸 Photos &amp; videos</h1>
+          {ride.media
+            ? <MediaBlock code={code} title={ride.title} initial={ride.media} page />
+            : <p className="panel-copy">Photos open once the activity starts.</p>}
+          <a className="back-link" href={`/r/${code}`}>← Back to the activity</a>
+        </>}
+      </section>
+    </main>
   );
 }
