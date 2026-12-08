@@ -150,6 +150,19 @@ test("files are removed from storage 1 day after upload", async () => {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ride_media WHERE id = ?").get(id).n, 0);
 });
 
+test("HEIC photos get a JPEG preview link and ticket; JPEGs don't", async () => {
+  const ride = await activity();
+  startNow(ride.id);
+  const start = await call("POST", `/api/r/${ride.code}/media`, { cookie: owner.cookie, payload: { kind: "photo", mime: "image/heic", size: 3_000_000, filename: "IMG_1.HEIC" } });
+  assert.equal(start.statusCode, 201);
+  assert.ok(start.json().view_key.endsWith(".v.jpg"));
+  stored.set(start.json().key, 3_000_000);
+  const done = await call("POST", `/api/r/${ride.code}/media/${start.json().id}/done`, { cookie: owner.cookie });
+  assert.ok(done.json().media.items[0].view_url.includes(".v.jpg"));
+  const plain = await upload(ride.code, owner.cookie);
+  assert.equal(plain.json().media.items.find((i) => i.mime === "image/jpeg")?.view_url ?? null, null);
+});
+
 test("the public key is served for the storage Worker", async () => {
   const res = await call("GET", "/api/media/key");
   assert.equal(res.json().key, media.mediaPublicKey());

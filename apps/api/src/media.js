@@ -65,6 +65,9 @@ export function signTicket({ ops, keys, ttlMs = TICKET_MS, max = null, filename 
 
 const objectKey = (m) => `media/${m.ride_id}/${m.id}`;
 const thumbKey = (m) => `${objectKey(m)}.t.jpg`;
+// Browsers that can't show HEIC (Chrome, Firefox, Android) get a 1600 px JPEG preview made on the uploader's device.
+const needsView = (mime) => /^image\/hei[cf]$/.test(mime);
+const viewKey = (m) => `${objectKey(m)}.v.jpg`;
 const url = (key, ticket, extra = "") => `${mediaBase()}/o/${key}?t=${encodeURIComponent(ticket)}${extra}`;
 
 // ---------------------------------------------------------------- who may add
@@ -138,13 +141,13 @@ export function mediaView(ride, { userId = null, deviceHash = null } = {}) {
   const open = uploadsOpen(ride, now);
   if (!items.length && !open) return null;
   const view = (m) => {
-    const keys = [objectKey(m), thumbKey(m)];
+    const keys = [objectKey(m), thumbKey(m), ...(needsView(m.mime) ? [viewKey(m)] : [])];
     const t = signTicket({ ops: ["get"], keys, ttlMs: VIEW_TICKET_MS, filename: m.filename, stable: true });
     return {
       id: m.id, kind: m.kind, by: m.uploader_name, mine: Boolean(me && me.key === m.uploader_key),
       can_delete: Boolean(me && (me.key === m.uploader_key || me.admin)),
       size: m.size, duration_s: m.duration_s, mime: m.mime, filename: m.filename, expires_at: m.expires_at,
-      thumb_url: url(thumbKey(m), t), url: url(objectKey(m), t), download_url: url(objectKey(m), t, "&dl=1")
+      thumb_url: url(thumbKey(m), t), url: url(objectKey(m), t), view_url: needsView(m.mime) ? url(viewKey(m), t) : null, download_url: url(objectKey(m), t, "&dl=1")
     };
   };
   const paused = activeBytes("ride_id", ride.id) >= LIMITS.per_activity_bytes || allBytes() >= LIMITS.all_bytes;
@@ -184,8 +187,8 @@ export function startUpload(code, { userId, deviceHash, kind, mime, size, filena
     db.prepare(`INSERT INTO ride_media (id, ride_id, kind, mime, filename, size, duration_s, uploader_key, uploader_name, rsvp_id, user_id, device_hash, status, created_at, expires_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
       .run(m.id, m.ride_id, kind, m.mime, m.filename, m.size, m.duration_s, me.key, me.name, me.rsvp_id, me.user_id, deviceHash || null, nowIso(), new Date(now + KEEP_MS).toISOString());
-    const ticket = signTicket({ ops: ["put", "mpu"], keys: [objectKey(m), thumbKey(m)], max: m.size });
-    return { id: m.id, base: mediaBase(), key: objectKey(m), thumb_key: thumbKey(m), ticket };
+    const ticket = signTicket({ ops: ["put", "mpu"], keys: [objectKey(m), thumbKey(m), viewKey(m)], max: m.size });
+    return { id: m.id, base: mediaBase(), key: objectKey(m), thumb_key: thumbKey(m), view_key: viewKey(m), ticket };
   }).immediate();
 }
 
@@ -252,7 +255,7 @@ export async function purgeMedia(now = Date.now()) {
     .all(new Date(now).toISOString(), new Date(now - 24 * 60 * 60 * 1000).toISOString());
   let removed = 0;
   for (const m of rows) {
-    try { await storage.remove([objectKey(m), thumbKey(m)]); db.prepare("DELETE FROM ride_media WHERE id = ?").run(m.id); removed++; }
+    try { await storage.remove([objectKey(m), thumbKey(m), viewKey(m)]); db.prepare("DELETE FROM ride_media WHERE id = ?").run(m.id); removed++; }
     catch { db.prepare("UPDATE ride_media SET status = 'deleted' WHERE id = ?").run(m.id); }
   }
   return removed;

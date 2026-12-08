@@ -335,3 +335,4 @@ label.check input { width: auto; margin: 0; }
 .media-viewer{position:fixed;inset:0;z-index:50;background:#0d1210;display:grid;grid-template-rows:auto 1fr auto;color:#fff}.media-viewer header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-size:13px}.media-viewer header .text-button{color:#fff;font-size:22px;padding:0 8px}.media-viewer header .text-button:disabled{opacity:.3}
 .media-pic{display:grid;place-items:center;min-height:0;overflow:hidden}.media-pic img,.media-pic video{max-width:100%;max-height:100%;object-fit:contain}
 .media-viewer footer{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;padding:16px 16px 28px;color:#fff}.media-viewer footer .secondary-button{background:#26302b;color:#ffb39a}
+.no-preview{position:absolute;inset:0;display:grid;place-items:center;font-size:30px;background:#e4e9e1}.media-broken{color:#d9ded9;text-align:center;font-size:14px;line-height:1.6;padding:24px}
