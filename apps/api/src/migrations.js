@@ -875,6 +875,64 @@ export const migrations = [
           AND EXISTS (SELECT 1 FROM whatsapp_connections w WHERE w.club_id = rides.club_id AND w.group_jid IS NOT NULL)
       `);
     }
+  },
+  {
+    id: 39,
+    name: "ride_media",
+    up(db) {
+      // Full-quality photos and videos people share after an activity. The files live in Cloudflare R2
+      // (media/<ride>/<id>, plus a small .t.jpg preview); each is deleted 2 days after upload.
+      db.exec(`
+        CREATE TABLE ride_media (
+          id TEXT PRIMARY KEY,
+          ride_id TEXT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('photo', 'video')),
+          mime TEXT NOT NULL,
+          filename TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          duration_s INTEGER,
+          uploader_key TEXT NOT NULL,
+          uploader_name TEXT NOT NULL,
+          rsvp_id TEXT,
+          user_id TEXT,
+          device_hash TEXT,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'deleted')),
+          created_at TEXT NOT NULL,
+          ready_at TEXT,
+          expires_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_ride_media_ride ON ride_media(ride_id, status, ready_at);
+        CREATE INDEX idx_ride_media_expiry ON ride_media(status, expires_at);
+        -- A phone that proved (by WhatsApp number) it belongs to someone on the going list.
+        CREATE TABLE ride_media_devices (
+          ride_id TEXT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+          device_hash TEXT NOT NULL,
+          rsvp_id TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (ride_id, device_hash)
+        );
+        CREATE TABLE outbox_v2 (
+          id TEXT PRIMARY KEY,
+          club_id TEXT NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+          ride_id TEXT REFERENCES rides(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('ride_published', 'rider_list', 'ride_updated', 'ride_cancelled', 'test', 'regulars', 'media')),
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped')),
+          not_before TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          payload TEXT,
+          created_at TEXT NOT NULL,
+          sent_at TEXT
+        );
+        INSERT INTO outbox_v2 (id, club_id, ride_id, kind, status, not_before, attempts, last_error, payload, created_at, sent_at)
+          SELECT id, club_id, ride_id, kind, status, not_before, attempts, last_error, payload, created_at, sent_at FROM outbox;
+        DROP TABLE outbox;
+        ALTER TABLE outbox_v2 RENAME TO outbox;
+        CREATE INDEX idx_outbox_due ON outbox(status, not_before);
+        CREATE INDEX idx_outbox_club_sent ON outbox(club_id, status, sent_at);
+        CREATE UNIQUE INDEX idx_outbox_one_pending_list ON outbox(ride_id) WHERE kind = 'rider_list' AND status = 'pending';
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

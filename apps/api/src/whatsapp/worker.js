@@ -18,7 +18,7 @@ import { signupLinked } from "../signup.js";
 import { queueNoShowNudges } from "../no-shows.js";
 import { queueGuideNudges } from "../guide.js";
 import { regularsText } from "../regulars.js";
-import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, shortName } from "./messages.js";
+import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName } from "./messages.js";
 
 const iso = (ms) => new Date(ms).toISOString();
 const GROUPS_REFRESH_MS = 2 * 60 * 1000;
@@ -239,6 +239,7 @@ export class WhatsAppWorker {
     if (!ride) return { skip: "ride deleted" };
     if (item.kind === "ride_cancelled") return { text: rideCancelledText(ride) };
     if (ride.status !== "published") return { skip: `ride is ${ride.status}` };
+    if (item.kind === "media") return { text: mediaText(ride) };
     // Late joins and drop-outs in the hour after the start still repost the list.
     if (item.kind === "rider_list" ? !joiningOpen(ride) : new Date(ride.starts_at).getTime() <= Date.now()) return { skip: "joining closed" };
     // Stable key per person for the "new"/"dropped out" diff: user id, roster id, or the RSVP id for a guest.

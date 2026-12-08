@@ -11,6 +11,7 @@ import { resolveJoiner, askToJoin, rememberedPerson } from "./members-only.js";
 import { queuePush } from "./push.js";
 import { celebrateFirstJoin, logStep } from "./guide.js";
 import { shortName } from "./whatsapp/messages.js";
+import { mediaView, startUpload, finishUpload, removeMedia, claimByPhone, mediaPublicKey } from "./media.js";
 import { absentWindow, noShowIds, noShowCounts, setNoShow, ABSENT_LOCK_MS } from "./no-shows.js";
 
 const nowIso = () => new Date().toISOString();
@@ -513,7 +514,42 @@ export function registerRideRoutes(app, { requireClubRole, optionalUser, isProdu
         logStep(subject, ride.club_id, "m_opened");
       }
     }
-    return { ride: view };
+    return { ride: { ...view, media: mediaView(ride, viewer(request)) } };
+  });
+
+  // ---- Photos and videos after the activity (media.js). Files go straight between the phone and storage.
+  const mediaParams = { type: "object", properties: { code: codeParams.properties.code, id }, required: ["code", "id"] };
+  app.get("/api/media/key", async (request, reply) => reply.header("cache-control", "public, max-age=300").send({ key: mediaPublicKey() }));
+  app.get("/api/r/:code/media", { schema: { params: codeParams }, preHandler: [optionalUser] }, async (request, reply) => {
+    const ride = getRideByCode(request.params.code);
+    if (!ride || ride.status === "draft") return reply.code(404).send({ error: "Activity not found." });
+    return { media: mediaView(ride, viewer(request)) };
+  });
+  app.post("/api/r/:code/media", {
+    config: { rateLimit: { max: 120, timeWindow: "10 minutes" } },
+    schema: { params: codeParams, body: { type: "object", properties: {
+      kind: { type: "string", enum: ["photo", "video"] }, mime: { type: "string", maxLength: 60 }, size: { type: "integer", minimum: 1 },
+      filename: { type: "string", maxLength: 200 }, duration: { type: ["number", "null"], minimum: 0, maximum: 100000 } }, required: ["kind", "mime", "size"] } },
+    preHandler: [optionalUser]
+  }, async (request, reply) => {
+    try { return reply.code(201).send(startUpload(request.params.code, { ...viewer(request), ...request.body })); }
+    catch (error) { return domain(reply, error); }
+  });
+  app.post("/api/r/:code/media/:id/done", { config: { rateLimit: { max: 120, timeWindow: "10 minutes" } }, schema: { params: mediaParams }, preHandler: [optionalUser] }, async (request, reply) => {
+    try { return { media: await finishUpload(request.params.code, request.params.id, viewer(request)) }; }
+    catch (error) { return domain(reply, error); }
+  });
+  app.delete("/api/r/:code/media/:id", { schema: { params: mediaParams }, preHandler: [optionalUser] }, async (request, reply) => {
+    try { return { media: removeMedia(request.params.code, request.params.id, viewer(request)) }; }
+    catch (error) { return domain(reply, error); }
+  });
+  app.post("/api/r/:code/media/claim", {
+    config: { rateLimit: { max: 10, timeWindow: "10 minutes" } },
+    schema: { params: codeParams, body: { type: "object", properties: { phone: { type: "string", maxLength: 30 } }, required: ["phone"] } },
+    preHandler: [optionalUser]
+  }, async (request, reply) => {
+    try { return { media: claimByPhone(request.params.code, { phone: request.body.phone, deviceHash: ensureDevice(request, reply) }) }; }
+    catch (error) { return domain(reply, error); }
   });
 
   // First-time funnel: someone tapped I'M IN (before typing their number). Nothing else changes.
