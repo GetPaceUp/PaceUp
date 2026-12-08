@@ -6,7 +6,6 @@ import { api } from "./Rides.jsx";
 
 const PART = 32 * 1024 * 1024;       // multipart chunk for big videos
 const SINGLE_MAX = 90 * 1024 * 1024; // one request per file up to this size
-const ZIP_MAX = 800 * 1024 * 1024;   // bigger selections download one by one instead of as a zip
 
 function put(url, body, type, onProgress) {
   return new Promise((resolve, reject) => {
@@ -117,62 +116,36 @@ async function saveBlob(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-async function crc32(blob) {
-  let c = 0xffffffff;
-  for (let at = 0; at < blob.size; at += 8 * 1024 * 1024) {
-    const buf = new Uint8Array(await blob.slice(at, at + 8 * 1024 * 1024).arrayBuffer());
-    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-/** A zip with no compression: photos and videos are already compressed, and the originals stay byte for byte. */
-async function zipBlobs(files) {
-  const enc = new TextEncoder(), parts = [], central = [];
-  let offset = 0;
-  const d = new Date();
-  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
-  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
-  for (const { name, blob } of files) {
-    const nameBytes = enc.encode(name), crc = await crc32(blob), size = blob.size;
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint16(8, 0, true);
-    local.setUint16(10, time, true); local.setUint16(12, date, true); local.setUint32(14, crc, true); local.setUint32(18, size, true); local.setUint32(22, size, true);
-    local.setUint16(26, nameBytes.length, true); local.setUint16(28, 0, true);
-    parts.push(local.buffer, nameBytes, blob);
-    const cen = new DataView(new ArrayBuffer(46));
-    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true); cen.setUint16(10, 0, true);
-    cen.setUint16(12, time, true); cen.setUint16(14, date, true); cen.setUint32(16, crc, true); cen.setUint32(20, size, true); cen.setUint32(24, size, true);
-    cen.setUint16(28, nameBytes.length, true); cen.setUint32(42, offset, true);
-    central.push(cen.buffer, nameBytes);
-    offset += 30 + nameBytes.length + size;
-  }
-  const cenSize = central.reduce((n, p) => n + (p.byteLength ?? p.length), 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);
-  return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
-}
 const uniqueNames = (items) => { const seen = new Map(); return items.map((m) => { const n = seen.get(m.filename) || 0; seen.set(m.filename, n + 1); return n ? m.filename.replace(/(\.[^.]+)$/, ` (${n + 1})$1`) : m.filename; }); };
 
-/** Phones: the share sheet saves straight into the gallery. Computers: a zip (or one file). */
-async function downloadItems(items, title) {
-  const names = uniqueNames(items);
-  const total = items.reduce((n, m) => n + m.size, 0);
-  const blobs = [];
+/**
+ * Saving. No zip: the files are the untouched originals (location tags and all), saved one by one.
+ * Phones: the share sheet ("Save Image" / "Save to Photos") puts them straight in the gallery. A phone may cap how many
+ * files one share takes, so big sets go in batches. Computers: each file downloads on its own.
+ */
+const isPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+async function fetchFiles(items, onStep) {
+  const names = uniqueNames(items), files = [];
   for (let i = 0; i < items.length; i++) {
+    onStep?.(i + 1, items.length);
     const res = await fetch(items[i].url, { cache: "no-store" }); // the <img> copy in the cache has no CORS headers
     if (!res.ok) throw new Error("A link expired. Reload the page and try again.");
-    blobs.push({ name: names[i], blob: await res.blob() });
+    files.push(new File([await res.blob()], names[i], { type: items[i].mime }));
   }
-  const files = blobs.map((b, i) => new File([b.blob], b.name, { type: items[i].mime }));
-  const phone = /iPhone|iPad|Android/i.test(navigator.userAgent);
-  if (phone && navigator.canShare?.({ files })) {
-    try { await navigator.share({ files, title }); return; } catch (error) { if (error.name === "AbortError") return; }
-  }
-  if (items.length === 1) return saveBlob(blobs[0].blob, names[0]);
-  if (total <= ZIP_MAX) return saveBlob(await zipBlobs(blobs), `${title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "photos"}.zip`);
-  for (const b of blobs) { await saveBlob(b.blob, b.name); await new Promise((ok) => setTimeout(ok, 400)); }
+  return files;
 }
+function planBatches(files) {
+  const batches = [], loose = [];
+  let cur = [];
+  for (const f of files) {
+    if (navigator.canShare({ files: [...cur, f] })) { cur.push(f); continue; }
+    if (cur.length) { batches.push(cur); cur = []; }
+    if (navigator.canShare({ files: [f] })) cur = [f]; else loose.push(f);
+  }
+  if (cur.length) batches.push(cur);
+  return { batches, loose };
+}
+async function saveLoose(files) { for (const f of files) { await saveBlob(f, f.name); await new Promise((ok) => setTimeout(ok, 400)); } }
 
 // ---- the block on the activity page
 
@@ -323,9 +296,26 @@ export function MediaBlock({ code, title, initial, peek = false, page = false })
     try { const d = await api(`/api/r/${code}/media/${m.id}`, { method: "DELETE" }); setMedia(d.media); setViewing(null); }
     catch (err) { setNote(err.message); } finally { setBusy(false); }
   }
+  // Share batches still waiting for a tap (phones only let one share happen per tap).
+  const [queue, setQueue] = useState(null);
+  async function shareNext(batches) {
+    const [first, ...rest] = batches;
+    try { await navigator.share({ files: first, title }); }
+    catch (err) { if (err.name === "AbortError") { setQueue(null); setNote(""); } else { setQueue(batches); setNote("Ready. Tap to save."); } return; }
+    setQueue(rest.length ? rest : null);
+    setNote(rest.length ? "" : "Saved ✓");
+  }
   async function download(list) {
-    setBusy(true); setNote("");
-    try { await downloadItems(list, title); } catch (err) { setNote(err.message); } finally { setBusy(false); }
+    setBusy(true); setNote(""); setQueue(null);
+    try {
+      const files = await fetchFiles(list, (n, of) => of > 1 && setNote(`Getting ${n} of ${of}…`));
+      setNote("");
+      if (isPhone() && navigator.canShare && navigator.share) {
+        const { batches, loose } = planBatches(files);
+        if (loose.length) await saveLoose(loose);
+        if (batches.length) await shareNext(batches);
+      } else await saveLoose(files);
+    } catch (err) { setNote(err.message); } finally { setBusy(false); }
   }
   const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const chosen = items.filter((m) => picked.has(m.id));
@@ -352,6 +342,8 @@ export function MediaBlock({ code, title, initial, peek = false, page = false })
           : <button type="button" className="big-button" onClick={() => input.current?.click()}>Add photos or videos</button>}
       </>}
       {!selecting && !media.can_add && media.uploads_open && !media.paused && <ClaimBox code={code} onClaimed={setMedia} />}
+
+      {queue && <button type="button" className="big-button" onClick={() => shareNext(queue)}>{queue.length > 1 || note === "" ? `Save next ${queue[0].length}${queue.length > 1 ? ` (${queue.length} sets left)` : ""}` : "Save to my phone"}</button>}
 
       {items.length > 0 && <div className="photo-grid">
         {items.map((m, i) => (
