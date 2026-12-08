@@ -47,9 +47,9 @@ async function ticketFor(env, t, op, key) {
 
 function cors(request, headers = new Headers()) {
   const origin = request.headers.get("origin");
+  headers.set("vary", "origin"); // always: an <img> load (no Origin) must not be cached as the answer to a fetch (with Origin)
   if (origin && ORIGINS.includes(origin)) {
     headers.set("access-control-allow-origin", origin);
-    headers.set("vary", "origin");
     headers.set("access-control-allow-methods", "GET, HEAD, PUT, POST, DELETE");
     headers.set("access-control-allow-headers", "content-type, range");
     headers.set("access-control-expose-headers", "content-length, content-range, etag");

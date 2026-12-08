@@ -160,7 +160,7 @@ async function downloadItems(items, title) {
   const total = items.reduce((n, m) => n + m.size, 0);
   const blobs = [];
   for (let i = 0; i < items.length; i++) {
-    const res = await fetch(items[i].url);
+    const res = await fetch(items[i].url, { cache: "no-store" }); // the <img> copy in the cache has no CORS headers
     if (!res.ok) throw new Error("A link expired. Reload the page and try again.");
     blobs.push({ name: names[i], blob: await res.blob() });
   }
