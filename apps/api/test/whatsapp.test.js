@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { rmSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import crypto from "node:crypto";
 import { useTempDatabase, sessionCookie, makeClient } from "./helpers.js";
 
 const { tempDir } = useTempDatabase();
@@ -477,6 +478,39 @@ test("one number serves one club: linking a number another club already uses is 
   assert.equal((await wa(a)).json().whatsapp.status, "connected", "the first club keeps its number");
   await asSuper(b, () => wa(b, "POST", "/connect")); await worker.tick(); await fakeSessions.get(b.clubId).scan("919811100002"); await settle();
   assert.equal((await wa(b)).json().whatsapp.status, "connected", "its own number links fine");
+});
+
+test("an activity with a poster posts it as the picture, the text as caption; no poster, plain text", async () => {
+  // Club A is connected again here (previous test); give it a linked group to post in.
+  const group = fakeSessions.get(a.clubId).groups[0];
+  await asSuper(a, async () => { await wa(a, "PUT", "/groups", { jids: [group.jid] }).catch(() => {}); });
+  db.prepare("UPDATE whatsapp_connections SET allowed_groups_json = ?, group_jid = ?, groups_json = ?, desired = 'on', post_new_ride = 1, post_rider_list = 1 WHERE club_id = ?").run(JSON.stringify([group.jid]), group.jid, JSON.stringify([group]), a.clubId);
+  db.prepare("UPDATE outbox SET sent_at = ? WHERE status = 'sent'").run(new Date(Date.now() - 3 * 3600 * 1000).toISOString()); // the earlier tests used up this hour's cap
+  const posterId = crypto.randomUUID();
+  db.prepare("INSERT INTO posters (id, club_id, size, status, created_at) VALUES (?, ?, 100, 'ready', ?)").run(posterId, a.clubId, new Date().toISOString());
+  const res = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Poster loop", category: "cycling", starts_at: inDays(2), meeting_point: "Gate 9", status: "published", poster_id: posterId } });
+  assert.equal(res.statusCode, 201, res.body);
+  const { code, id: posterRide } = res.json().ride;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => String(url).includes(`/o/media/${a.clubId}/${posterId}`) ? new Response(Buffer.from("fake-jpeg-bytes")) : realFetch(url);
+  try {
+    makeDue(); await worker.tick();
+    const post = sent.filter((m) => /Poster loop/.test(m.text)).at(-1);
+    assert.equal(post.image, true, "the new-activity post carries the poster");
+    assert.equal(post.bytes, 15);
+    assert.match(post.text, /Poster loop/, "the post text is the caption");
+    // A list update carries it too.
+    await call("PUT", `/api/r/${code}/rsvp`, { cookie: riders[0].cookie, payload: { status: "going" } });
+    makeDue(); await worker.tick();
+    assert.equal(sent.filter((m) => /Poster loop/.test(m.text)).at(-1).image, true);
+    // Poster can't be fetched: the post still goes, as text.
+    globalThis.fetch = async () => new Response("nope", { status: 500 });
+    await call("PUT", `/api/r/${code}/rsvp`, { cookie: riders[1].cookie, payload: { status: "going" } });
+    makeDue(); await worker.tick();
+    const last = sent.filter((m) => /Poster loop/.test(m.text)).at(-1);
+    assert.equal(last.image, undefined);
+    assert.match(last.text, /Meera I\./);
+  } finally { globalThis.fetch = realFetch; }
 });
 
 test.after(async () => { worker.stop(); await app.close(); db.close(); rmSync(tempDir, { recursive: true, force: true }); });

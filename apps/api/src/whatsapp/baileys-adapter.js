@@ -125,6 +125,15 @@ export const baileysAdapter = {
         const sent = await sock.sendMessage(jid, linkPreview ? { text, linkPreview } : { text });
         if (sent?.key?.id) { sentByUs.add(sent.key.id); if (sentByUs.size > 500) sentByUs.delete(sentByUs.values().next().value); }
       },
+      /** A picture (JPEG bytes) with the post text as its caption. */
+      async sendImage(jid, image, caption) {
+        await sock.presenceSubscribe(jid).catch(() => {});
+        await sock.sendPresenceUpdate("composing", jid).catch(() => {});
+        await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1800));
+        await sock.sendPresenceUpdate("paused", jid).catch(() => {});
+        const sent = await sock.sendMessage(jid, { image, caption, mimetype: "image/jpeg" });
+        if (sent?.key?.id) { sentByUs.add(sent.key.id); if (sentByUs.size > 500) sentByUs.delete(sentByUs.values().next().value); }
+      },
       /** Who is in a group: [{ phone, lid }] (either may be missing). */
       async groupParticipants(jid) {
         const meta = await sock.groupMetadata(jid);

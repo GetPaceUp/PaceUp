@@ -19,7 +19,8 @@ import { queueNoShowNudges } from "../no-shows.js";
 import { queueMediaPrompts } from "../media-prompts.js";
 import { queueGuideNudges } from "../guide.js";
 import { regularsText } from "../regulars.js";
-import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName } from "./messages.js";
+import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName, fitCaption } from "./messages.js";
+import { fetchPoster } from "../posters.js";
 
 const iso = (ms) => new Date(ms).toISOString();
 const GROUPS_REFRESH_MS = 2 * 60 * 1000;
@@ -249,14 +250,14 @@ export class WhatsAppWorker {
     const group = ride.wa_group_jid || null;
     const payload = JSON.stringify({ riders, group });
     // Every post carries the full details and the going list.
-    if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload };
-    if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload };
+    if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload, ride };
+    if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload, ride };
     const prevRow = db.prepare("SELECT payload FROM outbox WHERE ride_id = ? AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL ORDER BY sent_at DESC LIMIT 1").get(ride.id);
     const prev = prevRow?.payload ? JSON.parse(prevRow.payload) : null;
     const previous = prev ? prev.riders : null;
     // A renamed person counts as a change, so the corrected name gets posted.
     if (previous && (prev.group ?? null) === group && previous.length === riders.length && previous.every((r, i) => r.id === riders[i].id && (r.join_point || 1) === riders[i].join_point && shortName(r.name) === shortName(riders[i].name))) return { skip: "list unchanged since last post" };
-    return { text: riderListText(ride, riders, previous), payload };
+    return { text: riderListText(ride, riders, previous), payload, ride };
   }
 
   /** Send whatever is due, one post per club per pass, within each club's limits. */
@@ -290,7 +291,12 @@ export class WhatsAppWorker {
       if (own && !clubGroups(conn).some((g) => g.jid === own)) { this.finish(item, "skipped", "the activity's group is no longer linked"); handled.delete(item.club_id); continue; }
       const target = own || conn.group_jid;
       try {
-        await entry.session.sendText(target, built.text);
+        // An activity with a poster posts it as the picture, the post text as its caption. If the picture
+        // can't be fetched, the post goes out as plain text rather than not at all.
+        let image = null;
+        if (built.ride?.poster_id) { try { image = await fetchPoster(built.ride); } catch (error) { this.log.warn?.(`[whatsapp] poster skipped: ${error.message}`); } }
+        if (image) await entry.session.sendImage(target, image, fitCaption(built.text));
+        else await entry.session.sendText(target, built.text);
         db.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, attempts = attempts + 1, payload = ?, last_error = NULL WHERE id = ?").run(iso(Date.now()), built.payload ?? null, item.id);
         const [lo, hi] = this.sendGapMs;
         this.nextSendAt.set(item.club_id, Date.now() + lo + Math.random() * (hi - lo));

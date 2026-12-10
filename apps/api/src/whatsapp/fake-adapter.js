@@ -15,6 +15,11 @@ export const fakeAdapter = {
         if (this.failNext > 0) { this.failNext--; throw new Error("simulated send failure"); }
         sent.push({ clubId, jid, text, at: Date.now() });
       },
+      async sendImage(jid, image, caption) {
+        if (!this.open) throw new Error("not connected");
+        if (this.failNext > 0) { this.failNext--; throw new Error("simulated send failure"); }
+        sent.push({ clubId, jid, text: caption, image: true, bytes: image.length, at: Date.now() });
+      },
       async listGroups() { return this.groups; },
       addResults: {},     // phone -> "200" | "403" | "409" | Error, for tests
       added: [],
