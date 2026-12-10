@@ -11,6 +11,7 @@ import { resolveJoiner, askToJoin, rememberedPerson } from "./members-only.js";
 import { queuePush } from "./push.js";
 import { celebrateFirstJoin, logStep } from "./guide.js";
 import { shortName } from "./whatsapp/messages.js";
+import { posterUrl, checkPoster } from "./posters.js";
 import { mediaView, startUpload, finishUpload, removeMedia, claimByPhone, mediaPublicKey } from "./media.js";
 import { absentWindow, noShowIds, noShowCounts, setNoShow, ABSENT_LOCK_MS } from "./no-shows.js";
 
@@ -41,7 +42,7 @@ const PAST_AFTER_MS = 12 * 60 * 60 * 1000;
 export const JOIN_GRACE_MS = 60 * 60 * 1000;
 export const joiningOpen = (ride, now = Date.now()) => now < new Date(ride.starts_at).getTime() + JOIN_GRACE_MS;
 
-const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "destination", "destination_map_url", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "variant", "wa_group_jid"];
+const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "destination", "destination_map_url", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "variant", "wa_group_jid", "poster_id"];
 
 /**
  * The optional midway meeting point (people who join on the way): a place and a time, both or neither.
@@ -156,6 +157,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
     destination: ride.destination || null, destination_map_url: ride.destination_map_url || null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null, variant: ride.variant || null,
+    poster_url: posterUrl(ride), ...(admin ? { poster_id: ride.poster_id || null } : {}),
     status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
     started, joining_open: ride.status === "published" && joiningOpen(ride), past: new Date(ride.starts_at).getTime() < Date.now() - PAST_AFTER_MS,
@@ -207,13 +209,14 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     };
     for (const key of EDITABLE) ride[key] = input[key] ?? null;
     ride.wa_group_jid = checkGroup(clubId, input.wa_group_jid);
+    ride.poster_id = checkPoster(clubId, input.poster_id);
     if (ride.status === "published") ride.wa_group_jid = lockGroup(clubId, ride);
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
     db.prepare(`
-      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, variant, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, status, organiser_id, created_by, created_at, updated_at)
-      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @variant, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @status, @organiser_id, @created_by, @created_at, @updated_at)
+      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, variant, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, poster_id, status, organiser_id, created_by, created_at, updated_at)
+      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @variant, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @poster_id, @status, @organiser_id, @created_by, @created_at, @updated_at)
     `).run(ride);
     logActivity({ clubId, rideId: ride.id, actorType, actorId: userId, action: ride.status === "published" ? "created_published" : "created_draft" });
     if (ride.status === "published") { addLead(ride); enqueueRideEvent(ride, "ride_published"); }
@@ -231,6 +234,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     const joined = db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND (user_id IS NULL OR user_id != ?)").get(rideId, ride.organiser_id || "").n;
     const changes = {};
     if ("wa_group_jid" in input) input = { ...input, wa_group_jid: checkGroup(clubId, input.wa_group_jid) };
+    if ("poster_id" in input && input.poster_id !== ride.poster_id) input = { ...input, poster_id: checkPoster(clubId, input.poster_id) };
     for (const key of EDITABLE) if (key in input && input[key] !== ride[key]) changes[key] = input[key];
     // Bike and style only belong to a cycling activity; surface, difficulty or water to their own type.
     if (["category", "bike_type", "ride_style", "variant"].some((k) => k in changes)) {
@@ -413,7 +417,8 @@ const rideFields = {
   pace: { type: ["string", "null"], maxLength: 60 },
   notes: { type: ["string", "null"], maxLength: 2000 },
   capacity: { type: ["integer", "null"], minimum: 1, maximum: 10000 },
-  wa_group_jid: { type: ["string", "null"], maxLength: 100 }
+  wa_group_jid: { type: ["string", "null"], maxLength: 100 },
+  poster_id: { type: ["string", "null"], pattern: "^[0-9a-fA-F-]{36}$" }
 };
 const blankToNull = (body) => {
   for (const key of ["map_url", "map_url_2", "meeting_point_2", "destination", "destination_map_url", "pace", "notes"]) if (typeof body[key] === "string" && !body[key].trim()) body[key] = null;

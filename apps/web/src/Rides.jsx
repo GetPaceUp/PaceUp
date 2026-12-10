@@ -1,5 +1,5 @@
 import { ActivityPitch } from "./Pitch.jsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NoShowMarker, NoShowBadge } from "./NoShows.jsx";
 import { MostRegular } from "./Regulars.jsx";
 import { MediaBlock } from "./Media.jsx";
@@ -101,12 +101,12 @@ function ShareButtons({ ride }) {
 
 // ---------------------------------------------------------------- create / edit form
 
-const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_group_jid: "" };
+const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_group_jid: "", poster_id: "" };
 const minutesBetween = (a, b) => { const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number); return (bh * 60 + bm) - (ah * 60 + am); };
 const addMinutes = (time, min) => { const t = time.split(":").map(Number); const total = t[0] * 60 + t[1] + min; return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`; };
 const formFrom = (r) => ({
   title: r.title, category: r.category || "other", date: localDate(r.starts_at), time: localTime(r.starts_at), meeting_point: r.meeting_point,
-  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || ""
+  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || "", poster_id: r.poster_id || ""
 });
 
 // ⓘ hints: one line per field and button. Tap ⓘ to open or close one.
@@ -147,6 +147,31 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
   const [form, setForm] = useState(ride ? formFrom(ride) : blank);
   // The optional midway meeting point, for people who join on the way.
   const [showMid, setShowMid] = useState(Boolean(ride?.meeting_point_2));
+  // The optional poster: shrunk on the phone to a small JPEG, then sent straight to storage.
+  const [poster, setPoster] = useState({ url: ride?.poster_url || "", busy: false, error: "" });
+  const posterInput = useRef(null);
+  async function pickPoster(file) {
+    if (!file) return;
+    setPoster((p) => ({ ...p, busy: true, error: "" }));
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bmp.width * scale)); canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close?.();
+      const blob = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+      if (!blob) throw new Error("no image");
+      const start = await api(`/api/clubs/${clubId}/posters`, { method: "POST", body: JSON.stringify({ size: blob.size }) });
+      const put = await fetch(`${start.base}/o/${start.key}?t=${encodeURIComponent(start.ticket)}`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
+      if (!put.ok) throw new Error("upload failed");
+      await api(`/api/clubs/${clubId}/posters/${start.id}/done`, { method: "POST" });
+      setForm((f) => ({ ...f, poster_id: start.id }));
+      setPoster({ url: URL.createObjectURL(blob), busy: false, error: "" });
+    } catch (err) {
+      setPoster((p) => ({ ...p, busy: false, error: err.status ? err.message : "That image didn't work. Try a JPEG or PNG." }));
+    }
+  }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [hint, setHint] = useState(null);
@@ -219,6 +244,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
         map_url: form.map_url || null, pace: form.pace || null, ...bike, notes: form.notes || null,
         meeting_point_2: mid ? form.mid_point.trim() : null, meeting_at_2: mid ? new Date(`${form.date}T${form.mid_time}`).toISOString() : null, map_url_2: mid ? form.mid_map || null : null,
         destination_map_url: form.dest_map || null,
+        poster_id: form.poster_id || null,
         distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
         ...(groupChoices || form.wa_group_jid ? { wa_group_jid: form.wa_group_jid || null } : {}),
         ...(status ? { status } : {})
@@ -318,6 +344,11 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
       </>}
       <label htmlFor="a-notes">Notes</label><textarea id="a-notes" data-hint="notes" value={form.notes} onChange={set("notes")} rows={3} maxLength={2000} placeholder="What to bring, regroup points, café stop…" />
       <HintText id="notes" hint={hint} />
+      <input ref={posterInput} type="file" accept="image/*" hidden onChange={(e) => { pickPoster(e.target.files?.[0]); e.target.value = ""; }} />
+      {poster.url && form.poster_id
+        ? <div className="poster-row"><img className="poster-thumb" src={poster.url} alt="" /><div><b>Poster</b><small>Goes with every WhatsApp post</small><button type="button" className="text-button remove" onClick={() => { setForm((f) => ({ ...f, poster_id: "" })); setPoster({ url: "", busy: false, error: "" }); }}>Remove</button></div></div>
+        : <div className="add-midway-row"><button type="button" className="text-button add-midway" disabled={poster.busy} onClick={() => posterInput.current?.click()}>{poster.busy ? "Adding poster…" : "+ Add a poster (optional)"}</button></div>}
+      {poster.error && <p className="error" role="alert">{poster.error}</p>}
       <div className="template-save">
         <span className="check-row"><label className="check" data-hint="save"><input type="checkbox" checked={saveTemplate} onChange={(e) => setSaveTemplate(e.target.checked)} /> Save as a template</label></span>
         {saveTemplate && <input type="text" aria-label="Template name" value={templateName} onChange={(e) => setTemplateName(e.target.value)} placeholder="Name, e.g. Pandala" maxLength={40} />}
@@ -620,6 +651,7 @@ export function RidePage({ code }) {
       {ride.status === "cancelled" && <p className="error">This {c.noun} has been cancelled.{ride.cancel_reason ? ` Reason: ${ride.cancel_reason}` : ""}</p>}
       {ride.status === "draft" && <p className="panel-copy draft-note">Draft. Only club admins can see this until it's published.</p>}
       <h2 className="ride-title">{ride.title}</h2>
+      {ride.poster_url && <a href={ride.poster_url} target="_blank" rel="noreferrer"><img className="ride-poster" src={ride.poster_url} alt={`Poster for ${ride.title}`} /></a>}
       <dl className="ride-meta">
         <div><dt>When</dt><dd>{when(ride.starts_at)}</dd></div>
         {ride.meeting_point_2

@@ -967,6 +967,23 @@ export const migrations = [
       // marked handled. Let the normal prompt rules (media-prompts.js) run for it now.
       db.prepare("UPDATE rides SET media_prompt_at = NULL WHERE share_code = '2WapJypieFG3'").run();
     }
+  },
+  {
+    id: 43,
+    name: "activity_posters",
+    up(db) {
+      // Optional poster per activity (posters.js): a small JPEG in R2, sent as the picture of every WhatsApp post.
+      db.exec(`
+        CREATE TABLE posters (
+          id TEXT PRIMARY KEY,
+          club_id TEXT NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+          size INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at TEXT NOT NULL
+        );
+        ALTER TABLE rides ADD COLUMN poster_id TEXT;
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

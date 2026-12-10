@@ -13,6 +13,7 @@ import { codeVersion } from "./version.js";
 import { whatsappHealth } from "./whatsapp/health.js";
 import { registerRideRoutes } from "./rides.js";
 import { purgeMedia } from "./media.js";
+import { registerPosterRoutes, purgePosters } from "./posters.js";
 import { registerMembersOnlyRoutes } from "./members-only.js";
 import { registerRegularsRoutes } from "./regulars.js";
 import { registerRosterRoutes } from "./roster.js";
@@ -169,6 +170,7 @@ export async function buildApp(options = {}) {
       ...(w ? { worker_version: w.version, worker_seen_s: Math.round((Date.now() - new Date(w.seen_at).getTime()) / 1000) } : {}),
       whatsapp: whatsappHealth(db) };
   });
+  registerPosterRoutes(app, { requireClubRole });
   registerRideRoutes(app, { requireClubRole, optionalUser, isProduction, publicRateLimit: options.publicRateLimit ?? 30 });
   registerRegularsRoutes(app, { requireClubRole });
   registerRosterRoutes(app, { requireClubRole });
@@ -238,7 +240,7 @@ export async function buildApp(options = {}) {
   }
   registerSignupRoutes(app, { setSession, requirePlatformAdmin, authLimit, signedInUser });
   // Clubs held at /start for 14 days without linking WhatsApp are released for the real owner.
-  const mediaTimer = options.purgeMedia === false ? null : setInterval(() => { purgeMedia().catch((error) => app.log.error(error)); }, 60 * 60 * 1000);
+  const mediaTimer = options.purgeMedia === false ? null : setInterval(() => { purgeMedia().catch((error) => app.log.error(error)); purgePosters().catch((error) => app.log.error(error)); }, 60 * 60 * 1000);
   mediaTimer?.unref();
   app.addHook("onClose", async () => clearInterval(mediaTimer));
   const releaseTimer = setInterval(() => { try { releaseStaleSignups(); } catch (error) { app.log.error(error); } }, 10 * 60 * 1000);

@@ -152,3 +152,25 @@ export const mediaDirectText = (ride, name) => {
   return `Hi${first ? ` ${first}` : ""}! 🙌 Thanks for joining *${ride.title}*.\n\n📸 Add your photos and videos in full quality, or grab everyone else's:\n${photosLink(ride)}\n\nKept for 1 day only.`;
 };
 export const testText = (clubName) => `✅ PaceUp is connected. ${clubName} activities and participant lists will be posted in this group.`;
+
+// WhatsApp cuts a picture's caption at about 1,024 characters. When a post with a poster is longer (a big list),
+// the last names are left out and one line says so; the join link always shows the full list.
+export const CAPTION_MAX = 1000;
+export function fitCaption(text, max = CAPTION_MAX) {
+  if (text.length <= max) return text;
+  const lines = text.split("\n");
+  const footer = /^No need to copy/.test(lines.at(-1) || "") ? lines.pop() : null;
+  const isName = (l) => /^\d+\. /.test(l);
+  let hidden = 0;
+  const size = () => lines.join("\n").length + (footer ? footer.length + 1 : 0) + 40;
+  while (size() > max && lines.some(isName)) {
+    let i = lines.length - 1;
+    while (i >= 0 && !isName(lines[i])) i--;
+    lines.splice(i, 1); hidden++;
+    // a point heading with nobody left under it goes too
+    while (lines.length && /^\*.* \(\d+\)\*$/.test(lines.at(-1))) lines.pop();
+  }
+  if (hidden) lines.push(`*+${hidden} more. Full list on the link.*`);
+  if (footer) lines.push(footer);
+  return lines.join("\n").slice(0, 1020);
+}
