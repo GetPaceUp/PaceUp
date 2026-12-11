@@ -984,6 +984,17 @@ export const migrations = [
         ALTER TABLE rides ADD COLUMN poster_id TEXT;
       `);
     }
+  },
+  {
+    id: 44,
+    name: "requeue_skipped_publish_post",
+    up(db) {
+      // One-off (Boss, 11 Dec): the publish post for one activity was skipped while the club's WhatsApp was
+      // down (disk-full outage). Queue it again so it goes out in full, once. Only touches a skipped row.
+      db.prepare(
+        "UPDATE outbox SET status = 'pending', last_error = NULL, attempts = 0 WHERE kind = 'ride_published' AND status = 'skipped' AND ride_id = (SELECT id FROM rides WHERE share_code = '5N60rLaa3R0d')"
+      ).run();
+    }
   }
 ];
 export function pendingMigrations(db) {
