@@ -1021,7 +1021,7 @@ export const migrations = [
       // Optional per-activity "Organiser:" name for WhatsApp posts (no UI). Blank = the club's name.
       db.exec("ALTER TABLE rides ADD COLUMN organiser_label TEXT");
       // One-off (Boss, 14 Dec): the Pre GRC Ride posts to the GRC Gurgaon group as organised by Giant Riding Club.
-      db.prepare("UPDATE rides SET organiser_label = 'Giant Riding Club' WHERE share_code IN ('MmcUE0M-NRtH', '7w3dfBkZ_KHn')").run();
+      db.prepare("UPDATE rides SET organiser_label = 'Giant Riding Club' WHERE share_code = '7w3dfBkZ_KHn'").run();
     }
   }
 ];
