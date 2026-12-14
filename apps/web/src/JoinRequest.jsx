@@ -88,7 +88,7 @@ export function JoinRequestPage({ code }) {
     <main className="page-shell ride-shell">
       <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{req?.club.name.toUpperCase() || ""}</span></nav>
       <section className="workspace ride-card join-req">{body}</section>
-      <footer><span>PACEUP <em className="endorse">by Feet and Pedals</em></span><span>Built for every kind of active community.</span></footer>
+      <footer><span>PACEUP <em className="endorse">by Nobrand Global®</em></span><span>Built for every kind of active community.</span></footer>
     </main>
   );
 }
