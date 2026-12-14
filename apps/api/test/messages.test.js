@@ -72,3 +72,9 @@ test("the destination pin sits right under the title, no label; no pin shows not
   assert.doesNotMatch(text, /Destination|Damdama/);
   assert.doesNotMatch(ridePublishedText({ ...ride, destination: "Damdama Lake" }, []), /Damdama/);
 });
+
+test("an activity's organiser label replaces the club name on the Organiser line", () => {
+  const text = ridePublishedText({ ...ride, organiser_label: "Giant Riding Club" }, []);
+  assert.match(text, /\nOrganiser: Giant Riding Club\n/);
+  assert.doesNotMatch(text, /Organiser: Sunrise Club/);
+});

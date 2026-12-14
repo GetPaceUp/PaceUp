@@ -83,7 +83,7 @@ function body(ride) {
   if (details(ride)) lines.push(details(ride));
   if (bikeLine(ride)) lines.push(bikeLine(ride));
   // The club organises; the admin who created it leads.
-  if (ride.club_name) lines.push(`Organiser: ${ride.club_name}`);
+  if (ride.organiser_label || ride.club_name) lines.push(`Organiser: ${ride.organiser_label || ride.club_name}`);
   if (ride.organiser_name) lines.push(`Lead: ${shortName(ride.organiser_name)}`);
   if (ride.notes) lines.push("", ride.notes);
   return lines;
