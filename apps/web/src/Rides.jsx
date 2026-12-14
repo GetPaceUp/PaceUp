@@ -104,9 +104,10 @@ function ShareButtons({ ride }) {
 
 // ---------------------------------------------------------------- create / edit form
 
-// Big tick boxes, one per WhatsApp group. Ticked groups each get the post; each can show its own "Organiser:" name.
-// Groups already posted in stay ticked (more can be added).
+// One field that opens to the club's groups, a tick box beside each name. The closed field lists the picked groups.
+// Each picked group can show its own "Organiser:" name. Groups already posted in stay ticked (more can be added).
 function GroupPicker({ groups, value, onChange, locked, clubName }) {
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const find = (jid) => value.find((g) => g.jid === jid);
   const toggle = (g) => {
@@ -114,28 +115,34 @@ function GroupPicker({ groups, value, onChange, locked, clubName }) {
     onChange(find(g.jid) ? value.filter((v) => v.jid !== g.jid) : [...value, { jid: g.jid, label: g.label || null }]);
   };
   const setLabel = (jid, label) => onChange(value.map((v) => (v.jid === jid ? { ...v, label: label.trim() ? label : null } : v)));
+  const nameOf = (jid) => groups.find((g) => g.jid === jid)?.name || "Group";
   return (
-    <fieldset className="grp-picker">
-      <legend>Post in</legend>
-      {groups.map((g) => {
-        const on = Boolean(find(g.jid));
-        const lock = locked.includes(g.jid);
-        const label = find(g.jid)?.label;
-        return (
-          <div key={g.jid}>
-            <label className={`grp-row${on ? " on" : ""}${lock ? " lock" : ""}`}>
-              <input type="checkbox" checked={on} disabled={lock} onChange={() => toggle(g)} />
-              <span className="grp-box" aria-hidden="true">{on ? "✓" : ""}</span>
-              <span className="grp-name">{g.name}{lock && <small>Posted</small>}</span>
-            </label>
-            {on && (editing === g.jid
-              ? <input className="grp-edit" autoFocus value={label ?? clubName} maxLength={60} aria-label={`Organiser name in ${g.name}`}
-                  onChange={(e) => setLabel(g.jid, e.target.value)} onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setEditing(null); } }} />
-              : <p className="grp-sub">Shown as <b>{label || clubName || "the club"}</b> <button type="button" className="text-button" onClick={() => setEditing(g.jid)}>Change</button></p>)}
-          </div>
-        );
-      })}
-    </fieldset>
+    <div className="grp-picker">
+      <span className="field-label" id="a-group-label">Post in</span>
+      <button type="button" className={`grp-field${value.length ? "" : " empty"}`} aria-haspopup="true" aria-expanded={open} aria-labelledby="a-group-label" onClick={() => setOpen((o) => !o)}>
+        <span>{value.length ? value.map((v) => nameOf(v.jid)).join(", ") : "Pick groups"}</span><i aria-hidden="true">{open ? "▴" : "▾"}</i>
+      </button>
+      {open && (
+        <div className="grp-panel">
+          {groups.map((g) => {
+            const lock = locked.includes(g.jid);
+            return (
+              <label key={g.jid} className={`grp-opt${lock ? " lock" : ""}`}>
+                <input type="checkbox" checked={Boolean(find(g.jid))} disabled={lock} onChange={() => toggle(g)} />
+                <span>{g.name}{lock && <small> · Posted</small>}</span>
+              </label>
+            );
+          })}
+          <button type="button" className="secondary-button grp-done" onClick={() => setOpen(false)}>Done</button>
+        </div>
+      )}
+      {value.map((v) => (
+        editing === v.jid
+          ? <input key={v.jid} className="grp-edit" autoFocus value={v.label ?? clubName} maxLength={60} aria-label={`Organiser name in ${nameOf(v.jid)}`}
+              onChange={(e) => setLabel(v.jid, e.target.value)} onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setEditing(null); } }} />
+          : <p key={v.jid} className="grp-sub">{nameOf(v.jid)}: organiser <b>{v.label || clubName || "the club"}</b> <button type="button" className="text-button" onClick={() => setEditing(v.jid)}>Change</button></p>
+      ))}
+    </div>
   );
 }
 
