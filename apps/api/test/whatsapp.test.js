@@ -263,7 +263,11 @@ test("a change post repeats everything: details, Organiser, Lead, notes, who's g
   assert.match(text, new RegExp(`drop out\\.\\*\nhttps://paceup.example/r/${rideCode}\n[\\s\\S]*\n\nNo need to copy/paste this list, it updates itself\\.\n\n\\*Note: Helmets[^\n]+\\*$`));
 });
 
+// Earlier tests send many posts within seconds; move them out of the hourly window (order kept) so each test starts fresh.
+const ageSends = () => db.prepare("UPDATE outbox SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', sent_at, '-2 hours') WHERE status = 'sent' AND sent_at >= ?").run(new Date(Date.now() - 3600000).toISOString());
+
 test("an unchanged list isn't reposted, but a renamed person is", async () => {
+  ageSends();
   const queueList = () => db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES (?, ?, ?, 'rider_list', 'pending', ?, ?)")
     .run(`list-${Date.now()}-${Math.random()}`, a.clubId, rideId, new Date().toISOString(), new Date().toISOString());
   queueList(); makeDue(); let before = sent.length; await worker.tick();
@@ -278,6 +282,7 @@ test("an unchanged list isn't reposted, but a renamed person is", async () => {
 });
 
 test("moved to another group, the same list is posted there once", async () => {
+  ageSends();
   const queueList = () => db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES (?, ?, ?, 'rider_list', 'pending', ?, ?)")
     .run(`move-${Date.now()}-${Math.random()}`, a.clubId, rideId, new Date().toISOString(), new Date().toISOString());
   const was = db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(rideId).wa_group_jid;
@@ -299,6 +304,7 @@ test("moved to another group, the same list is posted there once", async () => {
 });
 
 test("late changes in the hour after the start still repost the list; after that, nothing", async () => {
+  ageSends();
   const startsAt = db.prepare("SELECT starts_at FROM rides WHERE id = ?").get(rideId).starts_at;
   const arjun = db.prepare("SELECT id, name FROM users WHERE name LIKE 'Arjun%'").get();
   const queueList = () => db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES (?, ?, ?, 'rider_list', 'pending', ?, ?)")
@@ -317,6 +323,66 @@ test("late changes in the hour after the start still repost the list; after that
     db.prepare("UPDATE users SET name = ? WHERE id = ?").run(arjun.name, arjun.id);
     db.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'pending'").run();
   }
+});
+
+test("one activity in two groups: a post each (spread out), own Organiser name, one list, 2-minute reposts, groups can't be removed", async () => {
+  ageSends();
+  db.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'pending'").run();
+  const info = (await wa(a)).json().whatsapp;
+  const [g1, g2] = info.groups;
+  const res = await call("POST", `/api/clubs/${a.clubId}/rides`, { cookie: a.cookie, payload: { title: "Pre GRC Ride", category: "cycling", starts_at: inDays(5), meeting_point: "Sector 29", status: "published",
+    wa_groups: [{ jid: g1.jid, label: "Giant Riding Club" }, { jid: g2.jid }] } });
+  assert.equal(res.statusCode, 201, res.body);
+  const ride = res.json().ride;
+  assert.deepEqual(ride.wa_groups.map((g) => [g.jid, g.label]), [[g1.jid, "Giant Riding Club"], [g2.jid, null]]);
+  assert.equal(ride.wa_group_jid, g1.jid);
+  const rows = pending(a.clubId).filter((r) => r.ride_id === ride.id);
+  assert.deepEqual(rows.map((r) => [r.kind, r.group_jid]).sort(), [["ride_published", g1.jid], ["ride_published", g2.jid]].sort());
+  const [t1, t2] = rows.map((r) => new Date(r.not_before).getTime()).sort();
+  assert.ok(t2 - t1 >= 19000, "the second group's post goes out 20+ seconds after the first");
+  // Deliver both.
+  const before = sent.length;
+  for (let i = 0; i < 2; i++) { makeDue(); await worker.tick(); }
+  const posts = sent.slice(before);
+  assert.deepEqual(posts.map((m) => m.jid).sort(), [g1.jid, g2.jid].sort());
+  assert.match(posts.find((m) => m.jid === g1.jid).text, /Organiser: Giant Riding Club/);
+  assert.match(posts.find((m) => m.jid === g2.jid).text, /Organiser: Club A/);
+  // The name is remembered per group for next time.
+  assert.equal(db.prepare("SELECT label FROM wa_group_labels WHERE club_id = ? AND group_jid = ?").get(a.clubId, g1.jid).label, "Giant Riding Club");
+
+  // One RSVP queues one list post per group; more taps coalesce.
+  await call("PUT", `/api/r/${ride.code}/rsvp`, { cookie: riders[0].cookie, payload: { status: "going" } });
+  await call("PUT", `/api/r/${ride.code}/rsvp`, { cookie: riders[1].cookie, payload: { status: "going" } });
+  const lists = pending(a.clubId).filter((r) => r.ride_id === ride.id && r.kind === "rider_list");
+  assert.deepEqual(lists.map((r) => r.group_jid).sort(), [g1.jid, g2.jid].sort());
+  for (let i = 0; i < 2; i++) { makeDue(); await worker.tick(); }
+  const listPosts = sent.slice(before + 2);
+  assert.equal(listPosts.length, 2);
+  assert.ok(listPosts.every((m) => /3 going/.test(m.text)), "every group shows the same list (the lead plus 2)");
+  // The next list post for a group waits at least 2 minutes after its last one.
+  await call("PUT", `/api/r/${ride.code}/rsvp`, { cookie: riders[2].cookie, payload: { status: "going" } });
+  for (const r of pending(a.clubId).filter((x) => x.ride_id === ride.id && x.kind === "rider_list")) assert.ok(new Date(r.not_before).getTime() > Date.now() + 100000, "per-group repost gap is 2 minutes");
+  db.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'pending'").run();
+
+  // Posted groups stay: asking for fewer doesn't remove one. A new group can't be a made-up one.
+  const patch = await call("PATCH", `/api/clubs/${a.clubId}/rides/${ride.id}`, { cookie: a.cookie, payload: { wa_groups: [{ jid: g2.jid }] } });
+  assert.equal(patch.statusCode, 200, patch.body);
+  assert.deepEqual(patch.json().ride.wa_groups.map((g) => g.jid), [g1.jid, g2.jid]);
+  assert.equal((await call("PATCH", `/api/clubs/${a.clubId}/rides/${ride.id}`, { cookie: a.cookie, payload: { wa_groups: [{ jid: "made-up@g.us" }] } })).statusCode, 400);
+  db.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'pending'").run();
+});
+
+test("list reposts leave room under the hourly cap for a new activity", async () => {
+  const insert = db.prepare("INSERT INTO outbox (id, club_id, kind, status, not_before, created_at, sent_at) VALUES (?, ?, 'test', 'sent', ?, ?, ?)");
+  const t = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  for (let i = 0; i < 17; i++) insert.run(`res-${i}`, a.clubId, t, t, t);
+  const ride = db.prepare("SELECT id FROM rides WHERE title = 'Pre GRC Ride'").get();
+  db.prepare("INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at) VALUES ('res-list', ?, ?, 'rider_list', 'pending', ?, ?)").run(a.clubId, ride.id, t, t);
+  let before = sent.length; makeDue(); await worker.tick();
+  assert.equal(sent.length, before, "17 sent in the hour: a list repost waits");
+  assert.equal(db.prepare("SELECT status FROM outbox WHERE id = 'res-list'").get().status, "pending");
+  db.prepare("DELETE FROM outbox WHERE id LIKE 'res-%'").run();
+  db.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'pending'").run();
 });
 
 test("hourly cap holds posts back instead of dropping them", async () => {

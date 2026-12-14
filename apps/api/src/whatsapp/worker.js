@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { db } from "../db.js";
 import { codeVersion } from "../version.js";
 import { loadAdapter } from "./adapter.js";
-import { HOURLY_CAP, MAX_ATTEMPTS, PAIRING_TIMEOUT_MS, memberGroups, clubGroups, isClubGroup } from "./outbox.js";
+import { HOURLY_CAP, LIST_RESERVE, MAX_ATTEMPTS, PAIRING_TIMEOUT_MS, memberGroups, clubGroups, isClubGroup, rideGroups, SAME_GROUP } from "./outbox.js";
 import { participants, joiningOpen } from "../rides.js";
 import { handleIncoming } from "./conversation.js";
 import { processGroupAdds } from "./group-adds.js";
@@ -239,6 +239,9 @@ export class WhatsAppWorker {
     if (item.kind === "regulars") return { text: regularsText(item.club_id, JSON.parse(item.payload).month), payload: item.payload };
     const ride = db.prepare(`SELECT r.*, u.name AS organiser_name, c.name AS club_name FROM rides r LEFT JOIN users u ON u.id = r.organiser_id LEFT JOIN clubs c ON c.id = r.club_id WHERE r.id = ?`).get(item.ride_id);
     if (!ride) return { skip: "ride deleted" };
+    // Each group's post can show its own "Organiser:" name; blank falls back to the club's.
+    const group = item.group_jid || ride.wa_group_jid || null;
+    ride.organiser_label = rideGroups(ride).find((g) => g.jid === group)?.label || null;
     if (item.kind === "ride_cancelled") return { text: rideCancelledText(ride) };
     if (ride.status !== "published") return { skip: `ride is ${ride.status}` };
     if (item.kind === "media") return { text: mediaText(ride) };
@@ -247,12 +250,11 @@ export class WhatsAppWorker {
     // Stable key per person for the "new"/"dropped out" diff: user id, roster id, or the RSVP id for a guest.
     const riders = participants(ride.id).map((p) => ({ id: p.user_id || p.roster_id || p.id, user_id: p.user_id, name: p.name, join_point: ride.meeting_point_2 ? p.join_point : 1 }));
     // The group this post goes to: a list already posted in another group doesn't count as "posted" here.
-    const group = ride.wa_group_jid || null;
     const payload = JSON.stringify({ riders, group });
     // Every post carries the full details and the going list.
     if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload, ride };
     if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload, ride };
-    const prevRow = db.prepare("SELECT payload FROM outbox WHERE ride_id = ? AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL ORDER BY sent_at DESC LIMIT 1").get(ride.id);
+    const prevRow = db.prepare(`SELECT payload FROM outbox WHERE ride_id = @r AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL AND ${SAME_GROUP} ORDER BY sent_at DESC LIMIT 1`).get({ r: ride.id, g: group, p: ride.wa_group_jid || null });
     const prev = prevRow?.payload ? JSON.parse(prevRow.payload) : null;
     const previous = prev ? prev.riders : null;
     // A renamed person counts as a change, so the corrected name gets posted.
@@ -280,6 +282,8 @@ export class WhatsAppWorker {
       const hourAgo = iso(now - 60 * 60 * 1000);
       const recent = db.prepare("SELECT sent_at FROM outbox WHERE club_id = ? AND status = 'sent' AND sent_at >= ? ORDER BY sent_at").all(item.club_id, hourAgo);
       if (recent.length >= HOURLY_CAP) { this.postpone(item, new Date(recent[0].sent_at).getTime() + 60 * 60 * 1000 + 5000); continue; }
+      // List reposts leave a little room under the cap so a new activity is never held up by them.
+      if (item.kind === "rider_list" && recent.length >= HOURLY_CAP - LIST_RESERVE) { this.postpone(item, new Date(recent[0].sent_at).getTime() + 60 * 60 * 1000 + 5000); continue; }
       if ((this.nextSendAt.get(item.club_id) || 0) > now) continue;
 
       handled.add(item.club_id);
@@ -287,7 +291,7 @@ export class WhatsAppWorker {
       if (built.skip) { this.finish(item, "skipped", built.skip); handled.delete(item.club_id); continue; }
       // An activity posts only in its own group, never the club default: two activities can run in two
       // groups at once. If its group is gone, its posts are dropped rather than sent somewhere else.
-      const own = item.ride_id && item.kind !== "test" ? db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid : null;
+      const own = item.ride_id && item.kind !== "test" ? (item.group_jid || db.prepare("SELECT wa_group_jid FROM rides WHERE id = ?").get(item.ride_id)?.wa_group_jid) : null;
       if (own && !clubGroups(conn).some((g) => g.jid === own)) { this.finish(item, "skipped", "the activity's group is no longer linked"); handled.delete(item.club_id); continue; }
       const target = own || conn.group_jid;
       try {

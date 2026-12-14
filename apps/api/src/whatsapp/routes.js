@@ -31,6 +31,12 @@ function signupView(clubId, manager) {
   };
 }
 
+/** Each group with the "Organiser:" name last used there, so the form can offer it again. */
+function withLabels(clubId, groups) {
+  const labels = new Map(db.prepare("SELECT group_jid, label FROM wa_group_labels WHERE club_id = ?").all(clubId).map((r) => [r.group_jid, r.label]));
+  return groups.map((g) => ({ ...g, label: labels.get(g.jid) || null }));
+}
+
 async function view(clubId, userId) {
   const manager = isClubOwner(clubId, userId); // the Club Owner, or the PaceUp Admin
   const owner = db.prepare("SELECT u.id, u.name FROM club_memberships cm INNER JOIN users u ON u.id = cm.user_id WHERE cm.club_id = ? AND cm.role = 'owner'").get(clubId);
@@ -53,7 +59,7 @@ async function view(clubId, userId) {
       phone: maskPhone(c.phone),
       group: isClubGroup(c, c.group_jid) ? { jid: c.group_jid, name: c.group_name } : null,
       // Only the groups the Super Admin linked to this club, never everything on the phone.
-      groups: clubGroups(c),
+      groups: withLabels(clubId, clubGroups(c)),
       groups_linked: allowedGroupIds(c).length,
       member_groups: memberGroups(c).map((jid) => clubGroups(c).find((g) => g.jid === jid) || { jid, name: jid === c.group_jid ? c.group_name : "A group this number left", size: null }),
       groups_refreshing: Boolean(c.groups_wanted_at && (!c.groups_updated_at || c.groups_wanted_at > c.groups_updated_at)),

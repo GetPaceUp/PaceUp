@@ -8,6 +8,9 @@ import { db } from "../db.js";
 export const PAIRING_TIMEOUT_MS = 5 * 60 * 1000;
 
 export const LIST_INTERVAL_MS = 30 * 1000;       // at most one participant-list post per activity per 30 s
+export const MULTI_LIST_INTERVAL_MS = 2 * 60 * 1000; // an activity in several groups: each group's list at most every 2 min
+export const STAGGER_MS = [20000, 60000];        // gap between one activity's posts to different groups
+export const LIST_RESERVE = 4;                   // list reposts stop this many short of the hourly cap, so new activities still go out
 export const FIRST_LIST_DELAY_MS = 20 * 1000;    // let the first few taps of a burst gather
 export const HOURLY_CAP = 20;                    // posts per club number per rolling hour
 export const MAX_ATTEMPTS = 8;
@@ -48,17 +51,36 @@ function postingConfigured(clubId) {
 
 function insert(row) {
   db.prepare(`
-    INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at)
-    VALUES (?, ?, ?, ?, 'pending', ?, ?)
-  `).run(randomUUID(), row.clubId, row.rideId ?? null, row.kind, iso(row.notBefore), iso(Date.now()));
+    INSERT INTO outbox (id, club_id, ride_id, kind, status, not_before, created_at, group_jid)
+    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+  `).run(randomUUID(), row.clubId, row.rideId ?? null, row.kind, iso(row.notBefore), iso(Date.now()), row.groupJid ?? null);
 }
 
-export function enqueueRideEvent(ride, kind) {
+/** The groups an activity posts in, in order: [{ jid, label }]. label = the "Organiser:" name shown there (blank = the club's name). */
+export function rideGroups(ride) {
+  const rows = db.prepare("SELECT group_jid AS jid, organiser_label AS label FROM ride_groups WHERE ride_id = ? ORDER BY position, rowid").all(ride.id);
+  if (rows.length) return rows;
+  return ride.wa_group_jid ? [{ jid: ride.wa_group_jid, label: ride.organiser_label || null }] : [];
+}
+
+// An outbox row with no group of its own belongs to the activity's first group.
+export const SAME_GROUP = "(group_jid IS @g OR (group_jid IS NULL AND @g IS @p))";
+
+/** One post per group, spread out: the first goes at `base`, each next one 20 to 60 seconds after the last. */
+function perGroup(ride, only, make) {
+  const all = rideGroups(ride).map((g) => g.jid);
+  const jids = only || (all.length ? all : [null]);
+  let at = 0;
+  jids.forEach((jid, i) => { if (i) at += jitter(STAGGER_MS[0], STAGGER_MS[1]); make(jid, at, all.length); });
+}
+
+export function enqueueRideEvent(ride, kind, onlyGroups = null) {
   if (!postingConfigured(ride.club_id)) return;
   if (kind === "ride_cancelled") {
     db.prepare("UPDATE outbox SET status = 'skipped', last_error = 'ride cancelled' WHERE ride_id = ? AND status = 'pending'").run(ride.id);
   }
-  insert({ clubId: ride.club_id, rideId: ride.id, kind, notBefore: Date.now() + jitter(3000, 9000) });
+  const first = Date.now() + jitter(3000, 9000);
+  perGroup(ride, onlyGroups, (groupJid, at) => insert({ clubId: ride.club_id, rideId: ride.id, kind, groupJid, notBefore: first + at }));
 }
 
 /**
@@ -68,18 +90,30 @@ export function enqueueRideEvent(ride, kind) {
  */
 export function enqueueRiderList(ride) {
   if (!postingConfigured(ride.club_id)) return;
-  const waiting = db.prepare("SELECT 1 FROM outbox WHERE ride_id = ? AND kind = 'rider_list' AND status = 'pending'").get(ride.id);
-  if (waiting) return;
-  const last = db.prepare("SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = ? AND kind = 'rider_list' AND status = 'sent'").get(ride.id).t;
-  const earliest = Math.max(Date.now() + FIRST_LIST_DELAY_MS, last ? new Date(last).getTime() + LIST_INTERVAL_MS : 0);
-  insert({ clubId: ride.club_id, rideId: ride.id, kind: "rider_list", notBefore: earliest + jitter(0, 15000) });
+  perGroup(ride, null, (groupJid, at, count) => {
+    const p = { g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
+    const waiting = groupJid === null
+      ? db.prepare("SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'pending'").get(p)
+      : db.prepare(`SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'pending' AND ${SAME_GROUP}`).get(p);
+    if (waiting) return;
+    const last = (groupJid === null
+      ? db.prepare("SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'sent'").get(p)
+      : db.prepare(`SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'sent' AND ${SAME_GROUP}`).get(p)).t;
+    const gap = count > 1 ? MULTI_LIST_INTERVAL_MS : LIST_INTERVAL_MS;
+    const earliest = Math.max(Date.now() + FIRST_LIST_DELAY_MS + at, last ? new Date(last).getTime() + gap : 0);
+    insert({ clubId: ride.club_id, rideId: ride.id, kind: "rider_list", groupJid, notBefore: earliest + jitter(0, 15000) });
+  });
 }
 
 /** One post in the activity's group asking people to add photos and videos (media-prompts.js). Never twice. */
 export function enqueueMediaPost(ride) {
-  if (!postingConfigured(ride.club_id) || !ride.wa_group_jid) return;
-  if (db.prepare("SELECT 1 FROM outbox WHERE ride_id = ? AND kind = 'media'").get(ride.id)) return;
-  insert({ clubId: ride.club_id, rideId: ride.id, kind: "media", notBefore: Date.now() + jitter(20000, 60000) });
+  if (!postingConfigured(ride.club_id) || !rideGroups(ride).length) return;
+  const first = Date.now() + jitter(20000, 60000);
+  perGroup(ride, null, (groupJid, at) => {
+    const p = { g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
+    if (db.prepare(`SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'media' AND ${SAME_GROUP}`).get(p)) return;
+    insert({ clubId: ride.club_id, rideId: ride.id, kind: "media", groupJid, notBefore: first + at });
+  });
 }
 
 export function enqueueTest(clubId) {

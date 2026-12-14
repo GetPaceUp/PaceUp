@@ -1024,6 +1024,37 @@ export const migrations = [
       db.prepare("UPDATE rides SET organiser_label = 'Giant Riding Club' WHERE share_code = '7w3dfBkZ_KHn'").run();
     }
   }
+  ,{
+    id: 47,
+    name: "ride_groups",
+    up(db) {
+      db.exec(`
+        -- One activity can post in several of the club's WhatsApp groups. rides.wa_group_jid stays as the first one.
+        CREATE TABLE ride_groups (
+          ride_id TEXT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+          group_jid TEXT NOT NULL,
+          organiser_label TEXT,
+          position INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (ride_id, group_jid)
+        );
+        INSERT INTO ride_groups (ride_id, group_jid, organiser_label, position)
+          SELECT id, wa_group_jid, organiser_label, 0 FROM rides WHERE wa_group_jid IS NOT NULL;
+        -- The "Organiser:" name last used in a group, offered again next time.
+        CREATE TABLE wa_group_labels (
+          club_id TEXT NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+          group_jid TEXT NOT NULL,
+          label TEXT NOT NULL,
+          PRIMARY KEY (club_id, group_jid)
+        );
+        INSERT OR IGNORE INTO wa_group_labels (club_id, group_jid, label)
+          SELECT club_id, wa_group_jid, organiser_label FROM rides WHERE wa_group_jid IS NOT NULL AND organiser_label IS NOT NULL AND organiser_label != '' ORDER BY created_at;
+        ALTER TABLE outbox ADD COLUMN group_jid TEXT;
+        -- Coalescing is now per group: one waiting list post per activity per group.
+        DROP INDEX idx_outbox_one_pending_list;
+        CREATE UNIQUE INDEX idx_outbox_one_pending_list ON outbox(ride_id, COALESCE(group_jid, '')) WHERE kind = 'rider_list' AND status = 'pending';
+      `);
+    }
+  }
 ];
 export function pendingMigrations(db) {
   const tracked = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
