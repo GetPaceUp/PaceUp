@@ -995,6 +995,24 @@ export const migrations = [
         "UPDATE outbox SET status = 'pending', last_error = NULL, attempts = 0 WHERE kind = 'ride_published' AND status = 'skipped' AND ride_id = (SELECT id FROM rides WHERE share_code = '5N60rLaa3R0d')"
       ).run();
     }
+  },
+  {
+    id: 45,
+    name: "meta_signin_tokens",
+    up(db) {
+      // Sign-in by WhatsApp message (meta-signin.js): the sign-in screen makes a short token, the person sends
+      // "LOGIN <token>" to PaceUp's official number, and the number they sent it from is the phone that gets the code.
+      db.exec(`
+        CREATE TABLE wa_login_tokens (
+          token_hash TEXT PRIMARY KEY,
+          phone TEXT,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          claimed_at TEXT,
+          ip TEXT
+        );
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

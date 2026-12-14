@@ -16,7 +16,7 @@ h2{font:700 26px Manrope,sans-serif;letter-spacing:-1px;margin:0}.count{color:#8
 input,select{width:100%;min-width:0;border:1px solid #dce2da;border-radius:8px;padding:13px 14px;color:#18231e;background:white;outline:none}
 input:focus,select:focus{border-color:#e47a51;box-shadow:0 0 0 3px rgba(228,122,81,.12)}
 button{border:0;border-radius:8px;padding:13px 18px;background:#e46f45;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}
-.primary-button{margin-top:8px;width:100%;min-height:48px}.secondary-button{background:#edf1ec;color:#34463b}.text-button{padding:0;background:none;color:#d36640}
+.primary-button{margin-top:8px;width:100%;min-height:48px}a.primary-button{display:flex;align-items:center;justify-content:center;border-radius:8px;padding:13px 18px;background:#e46f45;color:white;font-weight:700;text-decoration:none}.secondary-button{background:#edf1ec;color:#34463b}.text-button{padding:0;background:none;color:#d36640}
 .auth-switch{color:#78847c;text-align:center;font-size:13px;margin:20px 0 0}.error{color:#a83327;background:#fff1ef;border-radius:8px;padding:12px 14px;margin:14px 0;font-size:13px}
 .success-note{color:#315f3d;background:#edf7ee;border-radius:8px;padding:12px 14px;font-size:13px}.dashboard{margin:64px 0}.dashboard-head{align-items:flex-start}.dashboard-head h2{margin-bottom:8px}
 .inline-form{display:flex;gap:12px;align-items:end;margin:20px 0 28px}.field-grow{flex:1;min-width:0}.inline-form button{min-height:46px}

@@ -73,6 +73,38 @@ export function PhoneAuth({ mode, inviteToken, onDone }) {
   const [resendIn, setResendIn] = useCountdown();
   const codeRef = useRef(null);
   const registering = mode === "register" || needsName;
+  // Sign-in by messaging PaceUp's WhatsApp number: no phone typed, the message itself proves it. Off when not set up.
+  const [meta, setMeta] = useState(Boolean(pending?.token));
+  const [manual, setManual] = useState(Boolean(pending?.phone));
+  const [wa, setWa] = useState(pending?.token ? { token: pending.token } : null);
+  const [tail, setTail] = useState("");
+  const useMeta = meta && !manual;
+  useEffect(() => { api("/api/auth/otp/config").then((c) => setMeta(Boolean(c.meta))).catch(() => {}); }, []);
+  async function newToken() {
+    try { const t = await api("/api/auth/otp/wa-start", { method: "POST" }); setWa(t); return t; }
+    catch (err) { setError(err.message); return null; }
+  }
+  useEffect(() => { if (useMeta && step === "phone" && !wa) newToken(); }, [useMeta, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While waiting for the message to arrive, ask every 2 seconds whether the code has gone out.
+  useEffect(() => {
+    if (!useMeta || !wa?.token || step === "phone" || tail) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await api(`/api/auth/otp/wa-status?token=${encodeURIComponent(wa.token)}`);
+        if (stop) return;
+        if (r.state === "sent") { setTail(r.phone_tail); setResendIn(0); }
+        else if (r.state === "expired") { savePending(null); setWa(null); setStep("phone"); setError("That took too long. Tap the button to start again."); }
+      } catch { /* try again */ }
+    };
+    const id = setInterval(tick, 2000); tick();
+    return () => { stop = true; clearInterval(id); };
+  }, [useMeta, wa?.token, step, tail]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openedWhatsApp() {
+    if (registering && mode === "register" && name.trim().length < 2) return;
+    setStep("code"); setTail(""); setError("");
+    if (mode === "login" && !inviteToken) savePending({ mode, token: wa.token });
+  }
 
   async function send(e) {
     e?.preventDefault(); setError("");
@@ -93,7 +125,7 @@ export function PhoneAuth({ mode, inviteToken, onDone }) {
     if (registering && name.trim().length < 2) { setError("Enter your name."); return; }
     checking.current = true; setBusy(true);
     try {
-      const body = { phone, code: value, ...(registering ? { name, ...(inviteToken ? { inviteToken } : {}) } : {}) };
+      const body = { ...(useMeta ? { loginToken: wa.token } : { phone }), code: value, ...(registering ? { name, ...(inviteToken ? { inviteToken } : {}) } : {}) };
       const data = await api("/api/auth/otp/verify", { method: "POST", body: JSON.stringify(body) });
       if (data.needs_signup) { setNeedsName(true); if (data.name_hint && !name.trim()) setName(data.name_hint); return; }
       savePending(null);
@@ -101,6 +133,34 @@ export function PhoneAuth({ mode, inviteToken, onDone }) {
     } catch (err) { setError(err.message); }
     finally { checking.current = false; setBusy(false); }
   }
+
+  if (step === "phone" && useMeta) return (
+    <div className="create-form">
+      {mode === "register" && <><label htmlFor="name">Your name</label><input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" minLength={2} maxLength={80} autoComplete="name" required /></>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {wa?.url
+        ? <a className="primary-button" href={wa.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (mode === "register" && name.trim().length < 2) { e.preventDefault(); setError("Enter your name."); return; } openedWhatsApp(); }}>Get code on WhatsApp</a>
+        : <button className="primary-button" type="button" disabled>Get code on WhatsApp</button>}
+      <p className="panel-copy">WhatsApp opens with a message ready. Tap Send and your code comes right back.</p>
+      <p className="auth-switch"><button type="button" className="text-button" onClick={() => { setManual(true); setError(""); }}>Type my number instead</button></p>
+    </div>
+  );
+
+  if (step === "code" && useMeta) return (
+    <form className="create-form" onSubmit={verify}>
+      {tail
+        ? <p className="panel-copy">Code sent on WhatsApp to <b>+•• ••••• {tail}</b>.</p>
+        : <p className="panel-copy">Tap <b>Send</b> in WhatsApp. Your code arrives there in a moment. {wa?.url && <a href={wa.url} target="_blank" rel="noopener noreferrer">Open WhatsApp again</a>}</p>}
+      <CodeInput id="otp" code={code} setCode={setCode} inputRef={codeRef} onComplete={needsName ? null : (value) => verify(null, value)} />
+      {needsName && <>
+        <p className="success-note">This number isn't on PaceUp yet. Check your name to finish.</p>
+        <label htmlFor="name2">Your name</label><input id="name2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" minLength={2} maxLength={80} autoComplete="name" required />
+      </>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? "Checking…" : needsName ? "Create account" : "Continue"}</button>
+      <p className="panel-copy"><button type="button" className="text-button" onClick={() => { setStep("phone"); setWa(null); setTail(""); setCode(""); setError(""); setNeedsName(false); savePending(null); }}>Start again</button></p>
+    </form>
+  );
 
   if (step === "phone") return (
     <form className="create-form" onSubmit={send}>
