@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { db, DomainError, PHONE_EMAIL_DOMAIN, registerWithInvitation, getUserById, listClubsForUser, getPlatformRole, revokeAllSessions, audit, findInvitation } from "./db.js";
 import { cleanPhone } from "./roster.js";
 import { joinClubsByPhone, rosterNameFor } from "./clubs-admin.js";
+import { phoneForLoginToken } from "./meta-signin.js";
 
 const CODE_TTL_MS = 5 * 60 * 1000;
 const MAX_TRIES = 5;
@@ -48,7 +49,7 @@ function senderClub(phone, { userId = null, clubId = null } = {}) {
 const PACEUP_PER_PHONE_DAY = 3;
 const paceupPerHour = () => Number(process.env.SIGNIN_FALLBACK_PER_HOUR) || 20;
 const paceupPerDay = () => Number(process.env.SIGNIN_FALLBACK_PER_DAY) || 100;
-function paceupSenderClub() {
+export function paceupSenderClub() {
   return db.prepare(`
     SELECT wc.club_id FROM whatsapp_connections wc
     WHERE wc.status = 'connected' AND wc.desired = 'on' AND (
@@ -71,17 +72,20 @@ function paceupBudgetLeft(phone) {
  * deliver=false records the code and counts it against the limits but sends nothing. Password
  * reset uses it for numbers with no account, so the answer and the throttling look the same.
  */
-export function startCode(phone, { purpose = "login", userId = null, clubId = null, ip = null, deliver = true } = {}) {
+export function startCode(phone, { purpose = "login", userId = null, clubId = null, ip = null, deliver = true, meta = false } = {}) {
   return db.transaction(() => {
     const recent = db.prepare("SELECT created_at FROM login_codes WHERE phone = ? AND created_at > ? ORDER BY created_at DESC").all(phone, iso(Date.now() - 24 * 60 * 60 * 1000));
     if (recent[0] && Date.now() - new Date(recent[0].created_at).getTime() < RESEND_GAP_MS) throw new DomainError(429, "We just sent a code. Wait 30 seconds before asking for another.");
     if (recent.filter((r) => Date.now() - new Date(r.created_at).getTime() < 15 * 60 * 1000).length >= PER_PHONE_15_MIN || recent.length >= PER_PHONE_DAY) {
       throw new DomainError(429, "Too many codes for this number. Please wait 15 minutes and try again.");
     }
-    let club = deliver ? senderClub(phone, { userId, clubId }) : null;
+    // meta: the person messaged PaceUp's official number, so the caller sends the code there (meta-signin.js).
+    let club = deliver && !meta ? senderClub(phone, { userId, clubId }) : null;
     let via = club ? "club" : null;
+    if (meta) via = "meta";
     // Password reset answers the same whether or not a code can be sent, so it never reveals who is on PaceUp.
-    if (!club && purpose === "reset") deliver = false;
+    if (meta) club = "meta"; // nothing is queued here: the caller replies on PaceUp's official number
+    else if (!club && purpose === "reset") deliver = false;
     else if (!club && purpose === "login") {
       club = paceupSenderClub();
       if (!club) throw new DomainError(503, "We couldn't send you a code right now. Please try again in a few minutes.");
@@ -95,6 +99,7 @@ export function startCode(phone, { purpose = "login", userId = null, clubId = nu
     db.prepare("UPDATE login_codes SET used_at = ? WHERE phone = ? AND used_at IS NULL").run(iso(now), phone);
     db.prepare("INSERT INTO login_codes (id, phone, code_hash, purpose, user_id, expires_at, ip, created_at, sent_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(randomUUID(), phone, codeHash(phone, code).toString("hex"), purpose, userId, iso(now + CODE_TTL_MS), ip, iso(now), deliver ? via : null);
+    if (meta) return { sent: true, expires_in: CODE_TTL_MS / 1000, code };
     if (deliver) {
       const text = purpose === "reset"
         ? `*${code}* is your PaceUp password reset code. It expires in 5 minutes. Never share it with anyone. If you didn't ask for it, ignore this message.`
@@ -256,10 +261,11 @@ export function registerOtpRoutes(app, { setSession, makeSlug, hashToken, limit 
 
   app.post("/api/auth/otp/verify", {
     config: limit(30),
-    schema: { body: { type: "object", properties: { phone: { type: "string", maxLength: 30 }, code, name: { type: "string", maxLength: 200 }, inviteToken: { type: "string", maxLength: 200 } }, required: ["phone", "code"] } }
+    schema: { body: { type: "object", properties: { phone: { type: "string", maxLength: 30 }, loginToken: { type: "string", maxLength: 40 }, code, name: { type: "string", maxLength: 200 }, inviteToken: { type: "string", maxLength: 200 } }, required: ["code"] } }
   }, async (req, reply) => {
     try {
-      const phone = normalizePhone(req.body.phone);
+      // Signed in by messaging PaceUp's number: the number it came from is the phone, so none is typed.
+      const phone = req.body.loginToken ? phoneForLoginToken(req.body.loginToken) : normalizePhone(req.body.phone ?? "");
       const result = verifyLogin({ phone, code: String(req.body.code).trim(), name: req.body.name, inviteToken: req.body.inviteToken, hashToken });
       if (result.needs_signup) return { needs_signup: true, name_hint: result.name_hint };
       setSession(reply, result.user);

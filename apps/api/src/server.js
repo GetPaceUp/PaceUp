@@ -18,6 +18,7 @@ import { registerMembersOnlyRoutes } from "./members-only.js";
 import { registerRegularsRoutes } from "./regulars.js";
 import { registerRosterRoutes } from "./roster.js";
 import { registerOtpRoutes } from "./otp.js";
+import { registerMetaSigninRoutes } from "./meta-signin.js";
 import { registerClubAdminRoutes, checkOwnerLink, useOwnerLink } from "./clubs-admin.js";
 import { registerDirectoryRoutes } from "./directory.js";
 import { registerSignupRoutes, releaseStaleSignups } from "./signup.js";
@@ -179,6 +180,7 @@ export async function buildApp(options = {}) {
   registerPushRoutes(app);
   registerGuideRoutes(app, { requireClubRole, requirePlatformAdmin });
   registerOtpRoutes(app, { setSession, makeSlug, hashToken, limit: authLimit });
+  registerMetaSigninRoutes(app, { limit: authLimit });
   registerWhatsAppRoutes(app, { requireClubRole, requireClubOwner, requirePlatformAdmin, rateLimit: options.authRateLimit });
 
   // ---- password reset (one-time links shared by an admin; no email needed)
