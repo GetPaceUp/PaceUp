@@ -6,7 +6,7 @@
 // phone (or the signed-in member) can change or cancel it.
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { db, DomainError, getClubMembership } from "./db.js";
-import { enqueueRideEvent, enqueueRiderList, clubGroups } from "./whatsapp/outbox.js";
+import { enqueueRideEvent, enqueueRiderList, clubGroups, rideGroups } from "./whatsapp/outbox.js";
 import { resolveJoiner, askToJoin, rememberedPerson } from "./members-only.js";
 import { queuePush } from "./push.js";
 import { celebrateFirstJoin, logStep } from "./guide.js";
@@ -72,6 +72,39 @@ function lockGroup(clubId, ride) {
   if (ride.wa_group_jid) return ride.wa_group_jid;
   const conn = db.prepare("SELECT * FROM whatsapp_connections WHERE club_id = ?").get(clubId);
   return conn?.group_jid && clubGroups(conn).some((g) => g.jid === conn.group_jid) ? conn.group_jid : null;
+}
+
+/**
+ * The groups an activity posts in, from the form's `wa_groups` [{ jid, label }] or the older single `wa_group_jid`.
+ * Returns null when the request says nothing about groups. `label` is the "Organiser:" name shown in that group.
+ */
+function groupsFromInput(clubId, input) {
+  let list = null;
+  if (Array.isArray(input.wa_groups)) list = input.wa_groups.map((g) => ({ jid: g?.jid, label: g?.label }));
+  else if ("wa_group_jid" in input) list = input.wa_group_jid ? [{ jid: input.wa_group_jid, label: undefined }] : [];
+  if (!list) return null;
+  const seen = new Set();
+  const out = [];
+  for (const g of list) {
+    const jid = checkGroup(clubId, g.jid);
+    if (!jid || seen.has(jid)) continue;
+    seen.add(jid);
+    out.push({ jid, label: typeof g.label === "string" ? g.label.replace(/\s+/g, " ").trim().slice(0, 60) || null : g.label === undefined ? undefined : null });
+  }
+  return out;
+}
+
+/** Writes the activity's groups (in order) and remembers each "Organiser:" name for next time. */
+function saveGroups(clubId, rideId, groups) {
+  const before = new Map(db.prepare("SELECT group_jid, organiser_label FROM ride_groups WHERE ride_id = ?").all(rideId).map((r) => [r.group_jid, r.organiser_label]));
+  db.prepare("DELETE FROM ride_groups WHERE ride_id = ?").run(rideId);
+  groups.forEach((g, i) => {
+    // A group sent without a label keeps the one it had.
+    const label = g.label === undefined ? before.get(g.jid) ?? null : g.label;
+    db.prepare("INSERT INTO ride_groups (ride_id, group_jid, organiser_label, position) VALUES (?, ?, ?, ?)").run(rideId, g.jid, label, i);
+    if (label) db.prepare("INSERT INTO wa_group_labels (club_id, group_jid, label) VALUES (?, ?, ?) ON CONFLICT(club_id, group_jid) DO UPDATE SET label = excluded.label").run(clubId, g.jid, label);
+    else if (g.label === null) db.prepare("DELETE FROM wa_group_labels WHERE club_id = ? AND group_jid = ?").run(clubId, g.jid);
+  });
 }
 
 export const hashDevice = (token) => createHash("sha256").update(`device:${token}`).digest("hex");
@@ -171,7 +204,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     my_rsvp: mine?.status === "going" ? { id: mine.id, name: list.find((p) => p.id === mine.id)?.name || mine.participant_name, listed: Boolean(mine.user_id || mine.roster_id), join_point: ride.meeting_point_2 ? mine.join_point : 1 } : null,
     // known_as: this phone was checked as a club member before, so joining is one tap.
     viewer: { signed_in: Boolean(userId), member: Boolean(membership), admin, known_as: !membership && deviceHash ? (rememberedPerson(ride.club_id, deviceHash)?.name || null) : null },
-    ...(admin ? { wa_group_jid: ride.wa_group_jid || null } : {})
+    ...(admin ? { wa_group_jid: ride.wa_group_jid || null, wa_groups: rideGroups(ride) } : {})
   };
   if (admin) {
     view.history = rideHistory(ride.id);
@@ -208,9 +241,11 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
       organiser_id: userId, created_by: userId, created_at: now, updated_at: now
     };
     for (const key of EDITABLE) ride[key] = input[key] ?? null;
-    ride.wa_group_jid = checkGroup(clubId, input.wa_group_jid);
+    let groups = groupsFromInput(clubId, input) || [];
     ride.poster_id = checkPoster(clubId, input.poster_id);
-    if (ride.status === "published") ride.wa_group_jid = lockGroup(clubId, ride);
+    // Published with no group chosen: the club's default group, locked in now.
+    if (ride.status === "published" && !groups.length) { const jid = lockGroup(clubId, { wa_group_jid: null }); if (jid) groups = [{ jid, label: null }]; }
+    ride.wa_group_jid = groups[0]?.jid || null;
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
@@ -218,6 +253,7 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
       INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, variant, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, poster_id, status, organiser_id, created_by, created_at, updated_at)
       VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @variant, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @poster_id, @status, @organiser_id, @created_by, @created_at, @updated_at)
     `).run(ride);
+    saveGroups(clubId, ride.id, groups);
     logActivity({ clubId, rideId: ride.id, actorType, actorId: userId, action: ride.status === "published" ? "created_published" : "created_draft" });
     if (ride.status === "published") { addLead(ride); enqueueRideEvent(ride, "ride_published"); }
     return getRideRow("id", ride.id);
@@ -233,7 +269,27 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     // The lead alone on the list doesn't stop unpublishing.
     const joined = db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND (user_id IS NULL OR user_id != ?)").get(rideId, ride.organiser_id || "").n;
     const changes = {};
-    if ("wa_group_jid" in input) input = { ...input, wa_group_jid: checkGroup(clubId, input.wa_group_jid) };
+    // Groups: a draft can change them freely. Once published, a group that has been posted in stays; more can be added.
+    const asked = groupsFromInput(clubId, input);
+    const had = rideGroups(ride);
+    let groupPlan = null;
+    if (asked) {
+      const publishing = ride.status === "published" || input.status === "published";
+      let next = asked;
+      if (ride.status === "published") {
+        const kept = had.map((g) => ({ jid: g.jid, label: asked.find((a) => a.jid === g.jid)?.label ?? undefined }));
+        next = [...kept, ...asked.filter((a) => !had.some((g) => g.jid === a.jid))];
+      }
+      if (publishing && !next.length) { const jid = lockGroup(clubId, { wa_group_jid: null }); if (jid) next = [{ jid, label: null }]; }
+      groupPlan = next;
+    } else if (input.status === "published" && ride.status !== "published" && !had.length) {
+      const jid = lockGroup(clubId, { wa_group_jid: null });
+      if (jid) groupPlan = [{ jid, label: null }];
+    }
+    input = { ...input }; delete input.wa_groups; delete input.wa_group_jid;
+    if (groupPlan && (groupPlan[0]?.jid || null) !== (ride.wa_group_jid || null)) input = { ...input, wa_group_jid: groupPlan[0]?.jid || null };
+    const labelOf = (list, jid) => list.find((g) => g.jid === jid)?.label ?? null;
+    const groupsChanged = Boolean(groupPlan) && (groupPlan.length !== had.length || groupPlan.some((g, i) => g.jid !== had[i]?.jid || (g.label !== undefined && g.label !== labelOf(had, g.jid))));
     if ("poster_id" in input && input.poster_id !== ride.poster_id) input = { ...input, poster_id: checkPoster(clubId, input.poster_id) };
     for (const key of EDITABLE) if (key in input && input[key] !== ride[key]) changes[key] = input[key];
     // Bike and style only belong to a cycling activity; surface, difficulty or water to their own type.
@@ -250,10 +306,6 @@ export function updateRide(clubId, rideId, input, actorId = null) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
       }
       changes.status = input.status;
-      if (input.status === "published") {
-        const jid = lockGroup(clubId, { wa_group_jid: "wa_group_jid" in changes ? changes.wa_group_jid : ride.wa_group_jid });
-        if (jid !== ride.wa_group_jid) changes.wa_group_jid = jid;
-      }
       // Optional reason, kept only when cancelling (one line, trimmed).
       const reason = typeof input.cancel_reason === "string" ? input.cancel_reason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
       if (input.status === "cancelled" && reason) changes.cancel_reason = reason;
@@ -262,9 +314,10 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       throw new DomainError(409, `${going} people are already going. Set the spots to at least that.`);
     }
     const keys = Object.keys(changes);
-    if (!keys.length) return getRideRow("id", rideId);
-    db.prepare(`UPDATE rides SET ${keys.map((k) => `${k} = @${k}`).join(", ")}, updated_at = @updated_at WHERE id = @id`)
+    if (!keys.length && !groupsChanged) return getRideRow("id", rideId);
+    if (keys.length) db.prepare(`UPDATE rides SET ${keys.map((k) => `${k} = @${k}`).join(", ")}, updated_at = @updated_at WHERE id = @id`)
       .run({ ...changes, updated_at: nowIso(), id: rideId });
+    if (groupsChanged) saveGroups(clubId, rideId, groupPlan);
     // Midway point removed: everyone joins at the start.
     if ("meeting_point_2" in changes && !changes.meeting_point_2) db.prepare("UPDATE ride_rsvps SET join_point = 1 WHERE ride_id = ?").run(rideId);
     const updated = getRideRow("id", rideId);
@@ -277,10 +330,12 @@ export function updateRide(clubId, rideId, input, actorId = null) {
 
     if (changes.status === "published") { addLead(updated); enqueueRideEvent(updated, "ride_published"); }
     else if (changes.status === "cancelled" && ride.status === "published") enqueueRideEvent(updated, "ride_cancelled");
-    // Moved to another group: post it there in full, as new (the old group's post stays).
-    else if (ride.status === "published" && updated.status === "published" && changes.wa_group_jid) enqueueRideEvent(updated, "ride_published");
     else if (ride.status === "published" && updated.status === "published") {
-      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated");
+      // A group added after publishing gets the full post, as new. The others carry on as before.
+      const added = groupPlan ? groupPlan.map((g) => g.jid).filter((jid) => !had.some((g) => g.jid === jid)) : [];
+      if (added.length) enqueueRideEvent(updated, "ride_published", added);
+      const posted = had.map((g) => g.jid);
+      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated", added.length ? posted : null);
       if ("capacity" in changes) enqueueRiderList(updated);
     }
     return updated;
@@ -418,6 +473,7 @@ const rideFields = {
   notes: { type: ["string", "null"], maxLength: 2000 },
   capacity: { type: ["integer", "null"], minimum: 1, maximum: 10000 },
   wa_group_jid: { type: ["string", "null"], maxLength: 100 },
+  wa_groups: { type: "array", maxItems: 20, items: { type: "object", properties: { jid: { type: "string", maxLength: 100 }, label: { type: ["string", "null"], maxLength: 60 } }, required: ["jid"] } },
   poster_id: { type: ["string", "null"], pattern: "^[0-9a-fA-F-]{36}$" }
 };
 const blankToNull = (body) => {

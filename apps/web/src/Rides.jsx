@@ -81,7 +81,7 @@ export function shareText(ride) {
   if (details) lines.push(details);
   if (bikeText(ride)) lines.push(`🚲 ${bikeText(ride)}`);
   if (variantText(ride)) lines.push(`${VARIANT_EMOJI[ride.category]} ${variantText(ride)}`);
-  lines.push("", "Tap to say you're in:", rideUrl(ride.code));
+  lines.push("", "👇 *Tap the link to join or drop out.*", rideUrl(ride.code), "", "The going list is live at the link.");
   if (safetyNote(ride)) lines.push("", safetyNote(ride));
   return lines.join("\n");
 }
@@ -89,24 +89,62 @@ const whatsappLink = (ride) => `https://wa.me/?text=${encodeURIComponent(shareTe
 
 // PaceUp posts in the club's group itself, so "Share to WhatsApp" only shows when it doesn't (no group).
 function ShareButtons({ ride }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
   const manual = !ride.wa_group_jid;
+  const copy = (kind, text) => navigator.clipboard?.writeText(text).then(() => { setCopied(kind); setTimeout(() => setCopied(""), 2000); });
   return (
     <div className={manual ? "share-row" : "share-row share-row-single"}>
       {manual && <a className="button-link wa-button" href={whatsappLink(ride)} target="_blank" rel="noreferrer">Share to WhatsApp</a>}
-      <button type="button" className="secondary-button" onClick={() => navigator.clipboard?.writeText(rideUrl(ride.code)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? "Link copied" : "Copy link"}</button>
+      <button type="button" className="secondary-button" onClick={() => copy("link", rideUrl(ride.code))}>{copied === "link" ? "Link copied" : "Copy link"}</button>
+      {/* For admins of groups PaceUp isn't in: the post without a frozen list. The link is always live. */}
+      {!manual && <button type="button" className="secondary-button" onClick={() => copy("post", shareText(ride))}>{copied === "post" ? "Post copied" : "Copy post for other admins"}</button>}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- create / edit form
 
-const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_group_jid: "", poster_id: "" };
+// Big tick boxes, one per WhatsApp group. Ticked groups each get the post; each can show its own "Organiser:" name.
+// Groups already posted in stay ticked (more can be added).
+function GroupPicker({ groups, value, onChange, locked, clubName }) {
+  const [editing, setEditing] = useState(null);
+  const find = (jid) => value.find((g) => g.jid === jid);
+  const toggle = (g) => {
+    if (locked.includes(g.jid)) return;
+    onChange(find(g.jid) ? value.filter((v) => v.jid !== g.jid) : [...value, { jid: g.jid, label: g.label || null }]);
+  };
+  const setLabel = (jid, label) => onChange(value.map((v) => (v.jid === jid ? { ...v, label: label.trim() ? label : null } : v)));
+  return (
+    <fieldset className="grp-picker">
+      <legend>Post in</legend>
+      {groups.map((g) => {
+        const on = Boolean(find(g.jid));
+        const lock = locked.includes(g.jid);
+        const label = find(g.jid)?.label;
+        return (
+          <div key={g.jid}>
+            <label className={`grp-row${on ? " on" : ""}${lock ? " lock" : ""}`}>
+              <input type="checkbox" checked={on} disabled={lock} onChange={() => toggle(g)} />
+              <span className="grp-box" aria-hidden="true">{on ? "✓" : ""}</span>
+              <span className="grp-name">{g.name}{lock && <small>Posted</small>}</span>
+            </label>
+            {on && (editing === g.jid
+              ? <input className="grp-edit" autoFocus value={label ?? clubName} maxLength={60} aria-label={`Organiser name in ${g.name}`}
+                  onChange={(e) => setLabel(g.jid, e.target.value)} onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setEditing(null); } }} />
+              : <p className="grp-sub">Shown as <b>{label || clubName || "the club"}</b> <button type="button" className="text-button" onClick={() => setEditing(g.jid)}>Change</button></p>)}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_groups: [], poster_id: "" };
 const minutesBetween = (a, b) => { const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number); return (bh * 60 + bm) - (ah * 60 + am); };
 const addMinutes = (time, min) => { const t = time.split(":").map(Number); const total = t[0] * 60 + t[1] + min; return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`; };
 const formFrom = (r) => ({
   title: r.title, category: r.category || "other", date: localDate(r.starts_at), time: localTime(r.starts_at), meeting_point: r.meeting_point,
-  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_group_jid: r.wa_group_jid || "", poster_id: r.poster_id || ""
+  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_groups: (r.wa_groups || []).map((g) => ({ jid: g.jid, label: g.label || null })), poster_id: r.poster_id || ""
 });
 
 // ⓘ hints: one line per field and button. Tap ⓘ to open or close one.
@@ -125,7 +163,6 @@ const HINTS = {
   level: "How tough it is, so people can pick the right one.",
   water: "Pool or open water. Sets the safety note in the WhatsApp post.",
   style: "No-drop: nobody is left behind. Racing: full gas. Drafting: ride close in a line. Trails: off-road.",
-  group: "Which WhatsApp group gets the post.",
   notes: "Anything else: what to bring, café stop, regroup points.",
   save: "Saves everything except the date and time, so next time you only pick a date.",
   publish: "Publish posts it in your WhatsApp group and opens joining. Save as draft keeps it hidden."
@@ -142,7 +179,7 @@ const HintText = ({ id, hint }) => (hint === id ? <p className="hint-text" role=
  * firstTime: the person's first activity. The full form, with friendlier labels and one tip under
  * the next thing to fill in (until they tap Got it).
  */
-export function ActivityForm({ clubId, ride = null, defaultCategory = "other", onSaved, onCancel, firstTime = false, autoHints = false, onHintsSeen }) {
+export function ActivityForm({ clubId, clubName = "", ride = null, defaultCategory = "other", onSaved, onCancel, firstTime = false, autoHints = false, onHintsSeen }) {
   const blank = { ...emptyForm, category: defaultCategory };
   const [form, setForm] = useState(ride ? formFrom(ride) : blank);
   // The optional midway meeting point, for people who join on the way.
@@ -201,7 +238,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     setShowMid(Boolean(t.meeting_point_2));
     setForm((f) => ({ ...f, title: t.title ?? "", category: t.category || f.category, meeting_point: t.meeting_point ?? "", map_url: t.map_url ?? "",
       mid_point: t.meeting_point_2 ?? "", mid_map: t.map_url_2 ?? "", dest_map: t.destination_map_url ?? "", mid_time: t.meeting_point_2 && t.midway_offset_min != null && f.time ? addMinutes(f.time, t.midway_offset_min) : "",
-      distance_km: t.distance_km ?? "", pace: t.pace ?? "", bike_type: t.bike_type || "mtb_hybrid", ride_style: t.ride_style ?? "", variant: t.variant ?? "", notes: t.notes ?? "", capacity: t.capacity ?? "", wa_group_jid: t.wa_group_jid || "" }));
+      distance_km: t.distance_km ?? "", pace: t.pace ?? "", bike_type: t.bike_type || "mtb_hybrid", ride_style: t.ride_style ?? "", variant: t.variant ?? "", notes: t.notes ?? "", capacity: t.capacity ?? "", wa_groups: t.wa_group_jid ? [{ jid: t.wa_group_jid, label: wa?.groups?.find((g) => g.jid === t.wa_group_jid)?.label || null }] : [] }));
     setTemplateName(t.name);
   }
   async function renameTemplate() {
@@ -221,7 +258,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
   async function storeTemplate() {
     const body = { name: templateName, title: form.title, category: form.category, meeting_point: form.meeting_point, map_url: form.map_url || null, pace: form.pace || null, ...bike,
       notes: form.notes || null, distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
-      wa_group_jid: form.wa_group_jid || null,
+      wa_group_jid: form.wa_groups[0]?.jid || null,
       ...(form.dest_map ? { destination_map_url: form.dest_map } : {}),
       ...(mid ? { meeting_point_2: form.mid_point.trim(), map_url_2: form.mid_map || null, midway_offset_min: form.time && form.mid_time ? Math.max(0, minutesBetween(form.time, form.mid_time)) : null } : {}) };
     await api(`/api/clubs/${clubId}/templates`, { method: "POST", body: JSON.stringify(body) });
@@ -234,7 +271,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
     if (Number.isNaN(startsAt.getTime())) { setError("Check the date and start time."); return; }
     if (mid && !form.mid_time) { setError("Add a time for the midway point."); return; }
     if (mid && minutesBetween(form.time, form.mid_time) < 0) { setError("The midway time should be after the start time."); return; }
-    if (status === "published" && groupChoices && !form.wa_group_jid) { setError("Pick the WhatsApp group to post in."); return; }
+    if (status === "published" && groupChoices && !form.wa_groups.length) { setError("Tick at least one group."); return; }
     if (saveTemplate && templateName.trim().length < 2) { setError("Give the template a name, e.g. Pandala."); return; }
     setSaving(true);
     try {
@@ -246,7 +283,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
         destination_map_url: form.dest_map || null,
         poster_id: form.poster_id || null,
         distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
-        ...(groupChoices || form.wa_group_jid ? { wa_group_jid: form.wa_group_jid || null } : {}),
+        ...(groupChoices || form.wa_groups.length ? { wa_groups: form.wa_groups } : {}),
         ...(status ? { status } : {})
       };
       const data = ride
@@ -333,15 +370,8 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
           </select>
         <HintText id="style" hint={hint} />
       </>}
-      {groupChoices && <>
-        <label htmlFor="a-group">Post in WhatsApp group <Info id="group" hint={hint} setHint={setHint} /></label>
-        <select id="a-group" data-hint="group" value={form.wa_group_jid} onChange={set("wa_group_jid")}>
-          {/* No silent default: the admin picks the group, so the post lands where they mean. */}
-          {!form.wa_group_jid && <option value="" disabled>Pick a group</option>}
-          {groupChoices.map((g) => <option key={g.jid} value={g.jid}>{g.name}</option>)}
-        </select>
-        <HintText id="group" hint={hint} />
-      </>}
+      {groupChoices && <GroupPicker groups={groupChoices} value={form.wa_groups} locked={ride?.status === "published" ? (ride.wa_groups || []).map((g) => g.jid) : []} clubName={clubName}
+        onChange={(wa_groups) => setForm((f) => ({ ...f, wa_groups }))} />}
       <label htmlFor="a-notes">Notes</label><textarea id="a-notes" data-hint="notes" value={form.notes} onChange={set("notes")} rows={3} maxLength={2000} placeholder="What to bring, regroup points, café stop…" />
       <HintText id="notes" hint={hint} />
       <input ref={posterInput} type="file" accept="image/*" hidden onChange={(e) => { pickPoster(e.target.files?.[0]); e.target.value = ""; }} />
@@ -359,7 +389,7 @@ export function ActivityForm({ clubId, ride = null, defaultCategory = "other", o
       {error && <p className="error" role="alert">{error}</p>}
       {ride
         ? <><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button><button type="button" className="text-button" onClick={onCancel}>Close without saving</button></>
-        : <><button type="submit" disabled={saving}>{saving ? "Publishing…" : "Publish"}</button>
+        : <><button type="submit" disabled={saving}>{saving ? "Publishing…" : form.wa_groups.length > 1 ? `Publish to ${form.wa_groups.length} groups` : "Publish"}</button>
             <div className="add-midway-row"><button type="button" className="text-button" disabled={saving} onClick={() => submit("draft")}>Save as draft</button></div>
             <HintText id="publish" hint={hint} />
             {onCancel && <button type="button" className="text-button" onClick={onCancel}>Close</button>}</>}
@@ -421,7 +451,7 @@ export function ClubRides({ club }) {
       </div>
       {guide?.show && !showForm && !justPublished && <GettingStarted guide={guide} onCreate={openForm} tipOn={tipOn("dash")} onDismissTip={() => dismissTip("dash")} />}
       {admin && whatsapp && <p className={`wa-mini ${whatsapp.status === "connected" ? "st-on" : "st-off"}`}><i />WhatsApp {whatsapp.status === "connected" ? `connected${whatsapp.group ? ` · posting to ${whatsapp.group.name}` : " · pick a group below"}` : "not connected · RSVPs still work"}</p>}
-      {showForm && <ActivityForm clubId={club.id} defaultCategory={rides.find((r) => r.category)?.category || "other"} firstTime={firstTime} autoHints={Boolean(guide && !guide.hints_seen)} onHintsSeen={() => dismissTip("hints")}
+      {showForm && <ActivityForm clubId={club.id} clubName={club.name} defaultCategory={rides.find((r) => r.category)?.category || "other"} firstTime={firstTime} autoHints={Boolean(guide && !guide.hints_seen)} onHintsSeen={() => dismissTip("hints")}
         onCancel={() => setShowForm(false)} onSaved={(ride) => { setShowForm(false); if (ride.status === "published") { loadWhatsapp(); setJustPublished(ride); } setTab("upcoming"); load("upcoming"); loadGuide(); }} />}
       {justPublished && <LiveNow ride={justPublished} whatsapp={liveWa} share={<ShareButtons ride={justPublished} />} onDone={() => setJustPublished(null)} />}
       <div className="tabs" role="tablist">
@@ -643,7 +673,7 @@ export function RidePage({ code }) {
   const pct = ride.capacity ? Math.min(100, Math.round((ride.going_count / ride.capacity) * 100)) : null;
   const memberOneTap = ride.viewer.member && !ride.my_rsvp;
 
-  if (editing) return shell(<section className="workspace ride-card"><h2>Edit {c.noun}</h2><ActivityForm clubId={ride.club.id} ride={ride} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} /></section>);
+  if (editing) return shell(<section className="workspace ride-card"><h2>Edit {c.noun}</h2><ActivityForm clubId={ride.club.id} clubName={ride.club.name} ride={ride} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} /></section>);
 
   return shell(
     <section className="workspace ride-card">
