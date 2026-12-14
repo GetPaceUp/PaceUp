@@ -208,7 +208,7 @@ export function SignupPage() {
                 </form>}
         </>}
 
-        <p className="su-foot">{step === 0 && <>{me ? <>Signed in as {me.name}</> : <>Already on PaceUp? {signInLink}</>}<br /><br /></>}PACEUP <em className="endorse">by Nobrand Global</em></p>
+        <p className="su-foot">{step === 0 && <>{me ? <>Signed in as {me.name}</> : <>Already on PaceUp? {signInLink}</>}<br /><br /></>}PACEUP <em className="endorse">by Nobrand Global®</em></p>
       </section>
     </main>
   );

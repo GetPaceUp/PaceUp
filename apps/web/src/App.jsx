@@ -200,7 +200,7 @@ export default function App() {
             </>}
             <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to PaceUp?"} <button type="button" className="text-button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create an account"}</button></p>
             {!inviteToken && <p className="athlete-note">Joining an activity? No sign-in needed. Just tap its link in WhatsApp.</p>}
-            <p className="endorse-line">PaceUp by Nobrand Global</p>
+            <p className="endorse-line">PaceUp by Nobrand Global®</p>
           </section>
         </section>
       ) : (
@@ -241,7 +241,7 @@ export default function App() {
           )}
         </section>
       )}
-      <footer><span>PACEUP <em className="endorse">by Nobrand Global</em></span><span>Built for every kind of active community.</span></footer>
+      <footer><span>PACEUP <em className="endorse">by Nobrand Global®</em></span><span>Built for every kind of active community.</span></footer>
     </main>
   );
 }
