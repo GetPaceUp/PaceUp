@@ -1055,6 +1055,35 @@ export const migrations = [
       `);
     }
   }
+  ,{
+    id: 48,
+    name: "ride_partners",
+    up(db) {
+      db.exec(`
+        -- Share an activity with another club: the host sends a link; the partner club ticks its own groups,
+        -- which its own number posts in and keeps updated. One activity, one going list.
+        CREATE TABLE ride_partners (
+          code TEXT PRIMARY KEY,
+          ride_id TEXT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+          invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          club_id TEXT REFERENCES clubs(id) ON DELETE CASCADE,  -- the partner club, once the link is used
+          accepted_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          accepted_at TEXT
+        );
+        CREATE INDEX idx_ride_partners_ride ON ride_partners(ride_id);
+        CREATE UNIQUE INDEX idx_ride_partners_club ON ride_partners(ride_id, club_id) WHERE club_id IS NOT NULL;
+        CREATE TABLE ride_partner_groups (
+          ride_id TEXT NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+          club_id TEXT NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+          group_jid TEXT NOT NULL,
+          organiser_label TEXT,
+          position INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (ride_id, club_id, group_jid)
+        );
+      `);
+    }
+  }
 ];
 export function pendingMigrations(db) {
   const tracked = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();

@@ -12,6 +12,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { codeVersion } from "./version.js";
 import { whatsappHealth } from "./whatsapp/health.js";
 import { registerRideRoutes } from "./rides.js";
+import { registerPartnerRoutes } from "./partners.js";
 import { purgeMedia } from "./media.js";
 import { registerPosterRoutes, purgePosters } from "./posters.js";
 import { registerMembersOnlyRoutes } from "./members-only.js";
@@ -173,6 +174,7 @@ export async function buildApp(options = {}) {
   });
   registerPosterRoutes(app, { requireClubRole });
   registerRideRoutes(app, { requireClubRole, optionalUser, isProduction, publicRateLimit: options.publicRateLimit ?? 30 });
+  registerPartnerRoutes(app, { requireClubRole, optionalUser });
   registerRegularsRoutes(app, { requireClubRole });
   registerRosterRoutes(app, { requireClubRole });
   registerMembersOnlyRoutes(app);

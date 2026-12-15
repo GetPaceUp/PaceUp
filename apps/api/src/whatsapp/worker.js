@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { db } from "../db.js";
 import { codeVersion } from "../version.js";
 import { loadAdapter } from "./adapter.js";
-import { HOURLY_CAP, LIST_RESERVE, MAX_ATTEMPTS, PAIRING_TIMEOUT_MS, memberGroups, clubGroups, isClubGroup, rideGroups, SAME_GROUP } from "./outbox.js";
+import { HOURLY_CAP, LIST_RESERVE, MAX_ATTEMPTS, PAIRING_TIMEOUT_MS, memberGroups, clubGroups, isClubGroup, rideGroups, partnerGroups, SAME_GROUP } from "./outbox.js";
 import { participants, joiningOpen } from "../rides.js";
 import { handleIncoming } from "./conversation.js";
 import { processGroupAdds } from "./group-adds.js";
@@ -241,7 +241,11 @@ export class WhatsAppWorker {
     if (!ride) return { skip: "ride deleted" };
     // Each group's post can show its own "Organiser:" name; blank falls back to the club's.
     const group = item.group_jid || ride.wa_group_jid || null;
-    ride.organiser_label = rideGroups(ride).find((g) => g.jid === group)?.label || null;
+    if (item.club_id !== ride.club_id) {
+      // A partner club's group: that club is the organiser there.
+      ride.club_name = db.prepare("SELECT name FROM clubs WHERE id = ?").get(item.club_id)?.name || ride.club_name;
+      ride.organiser_label = partnerGroups(ride.id, item.club_id).find((g) => g.jid === group)?.label || null;
+    } else ride.organiser_label = rideGroups(ride).find((g) => g.jid === group)?.label || null;
     if (item.kind === "ride_cancelled") return { text: rideCancelledText(ride) };
     if (ride.status !== "published") return { skip: `ride is ${ride.status}` };
     if (item.kind === "media") return { text: mediaText(ride) };
@@ -254,7 +258,7 @@ export class WhatsAppWorker {
     // Every post carries the full details and the going list.
     if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload, ride };
     if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload, ride };
-    const prevRow = db.prepare(`SELECT payload FROM outbox WHERE ride_id = @r AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL AND ${SAME_GROUP} ORDER BY sent_at DESC LIMIT 1`).get({ r: ride.id, g: group, p: ride.wa_group_jid || null });
+    const prevRow = db.prepare(`SELECT payload FROM outbox WHERE ride_id = @r AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL AND ${SAME_GROUP} ORDER BY sent_at DESC LIMIT 1`).get({ r: ride.id, c: item.club_id, g: group, p: ride.wa_group_jid || null });
     const prev = prevRow?.payload ? JSON.parse(prevRow.payload) : null;
     const previous = prev ? prev.riders : null;
     // A renamed person counts as a change, so the corrected name gets posted.

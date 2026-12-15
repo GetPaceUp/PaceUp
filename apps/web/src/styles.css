@@ -352,3 +352,12 @@ label.check input { width: auto; margin: 0; }
 .grp-picker .grp-done{margin:10px 14px 0;width:calc(100% - 28px)}
 .grp-picker .grp-sub{display:block;margin:8px 0 0;font-size:14px;color:#5b6a62}.grp-picker .grp-sub b{color:#18231e}.grp-picker .grp-sub .text-button{font-weight:700}
 .grp-picker .grp-edit{margin-top:8px;border:2px solid #e46f45;font-size:16px}
+/* Share with another club: the host's button, and the page the other club's admin opens. */
+.partner-share{grid-column:1/-1;display:grid;gap:8px}
+.partner-link{display:grid;gap:8px;background:#f3f6f2;border-radius:10px;padding:12px}.partner-link p{margin:0;font-weight:600}
+.partner-list{margin:0;font-size:14px;color:#5b6a62}
+.partner-page h2{margin:4px 0 6px}.partner-page .partner-when{font-size:15px;margin:0 0 14px}
+.partner-page .partner-ask{font-size:17px;font-weight:600;margin:0 0 16px}
+.partner-page .button-link{display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:10px}
+.partner-page .partner-small{font-size:14px;color:#5b6a62;margin:8px 0 0}
+.partner-page .partner-form button[type=submit]{width:100%;margin-top:14px}
