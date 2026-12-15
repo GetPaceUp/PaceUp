@@ -23,6 +23,8 @@ const cleanLabel = (label) => (typeof label === "string" ? label.replace(/\s+/g,
 const rideRow = (where, value) => db.prepare(`SELECT r.*, c.name AS club_name FROM rides r INNER JOIN clubs c ON c.id = r.club_id WHERE r.${where} = ?`).get(value);
 const isOpen = (ride) => ride.status === "published" && Date.now() < new Date(ride.starts_at).getTime() + JOIN_GRACE_MS;
 const linkRow = (code) => db.prepare("SELECT * FROM ride_partners WHERE code = ?").get(code);
+/** The name the host goes by on this activity: its first group's "Organiser:" name, else the club's name. */
+const hostName = (ride) => rideGroups(ride)[0]?.label || ride.club_name;
 const clubName = (id) => db.prepare("SELECT name FROM clubs WHERE id = ?").get(id)?.name || "A club";
 
 /** A club can post when its number is meant to be on and it has a posting group. */
@@ -55,7 +57,7 @@ export function createPartnerLink(clubId, rideId, userId) {
     const url = `${appUrl()}/co/${code}`;
     return {
       code, url,
-      text: [`*${ride.club_name}* invited your club to post *${ride.title}* in your WhatsApp groups. Everyone joins one list.`, "", url].join("\n")
+      text: [`*${hostName(ride)}* invited your club to post *${ride.title}* in your WhatsApp groups. Everyone joins one list.`, "", url].join("\n")
     };
   }).immediate();
 }
@@ -71,7 +73,7 @@ export function partnerLinkView(code, userId) {
   if (!ride || ride.status === "draft") throw new DomainError(404, "This link doesn't work. Ask for a new one.");
   const view = {
     activity: { title: ride.title, starts_at: ride.starts_at, meeting_point: ride.meeting_point, code: ride.share_code, category: ride.category || "other" },
-    host: ride.club_name,
+    host: hostName(ride),
     state: ride.status === "cancelled" ? "cancelled" : !isOpen(ride) ? "closed" : "open",
     signed_in: Boolean(userId)
   };
