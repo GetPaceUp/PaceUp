@@ -10,6 +10,7 @@ import { StartPage, SignupPage } from "./Start.jsx";
 import AlertsCard from "./AlertsCard.jsx";
 import { HomePitch } from "./Pitch.jsx";
 import { JoinRequestPage } from "./JoinRequest.jsx";
+import { PartnerPage } from "./Partner.jsx";
 import { useEffect, useState } from "react";
 
 const emptyForm = { name: "", email: "", password: "" };
@@ -22,6 +23,8 @@ export default function App() {
   if (rideMatch) return <RidePage code={rideMatch[1]} />;
   const joinMatch = window.location.pathname.match(/^\/m\/([A-Za-z0-9_-]{8,20})$/);
   if (joinMatch) return <JoinRequestPage code={joinMatch[1]} />;
+  const partnerMatch = window.location.pathname.match(/^\/co\/([A-Za-z0-9_-]{8,20})$/);
+  if (partnerMatch) return <PartnerPage code={partnerMatch[1]} />;
   const resetMatch = window.location.pathname.match(/^\/reset\/([A-Za-z0-9_-]{20,200})$/);
   if (resetMatch) return <ResetPage token={resetMatch[1]} />;
   const startMatch = window.location.pathname.match(/^\/start\/([A-Za-z0-9_-]{20,100})$/);
@@ -82,6 +85,8 @@ export default function App() {
     if (next && /^\/r\/[A-Za-z0-9_-]{6,16}(\?absent)?$/.test(next)) { window.location.href = next; return true; }
     // Signed in from an "Add them" link: back to it.
     if (next && /^\/m\/[A-Za-z0-9_-]{8,20}$/.test(next)) { window.location.href = next; return true; }
+    // Signed in from a "post it in your groups" link: back to it.
+    if (next && /^\/co\/[A-Za-z0-9_-]{8,20}$/.test(next)) { window.location.href = next; return true; }
     // Signed in from the club set-up page: back to it.
     if (next && /^\/start(\?(club|from)=[A-Za-z0-9._~%-]{1,200}(&(club|from)=[A-Za-z0-9._~%-]{1,200})?)?$/.test(next)) { window.location.href = next; return true; }
     return false;

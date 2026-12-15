@@ -63,56 +63,79 @@ export function rideGroups(ride) {
   return ride.wa_group_jid ? [{ jid: ride.wa_group_jid, label: ride.organiser_label || null }] : [];
 }
 
-// An outbox row with no group of its own belongs to the activity's first group.
-export const SAME_GROUP = "(group_jid IS @g OR (group_jid IS NULL AND @g IS @p))";
-
-/** One post per group, spread out: the first goes at `base`, each next one 20 to 60 seconds after the last. */
-function perGroup(ride, only, make) {
-  const all = rideGroups(ride).map((g) => g.jid);
-  const jids = only || (all.length ? all : [null]);
-  let at = 0;
-  jids.forEach((jid, i) => { if (i) at += jitter(STAGGER_MS[0], STAGGER_MS[1]); make(jid, at, all.length); });
+/** Partner clubs' groups for an activity: [{ club_id, jid, label }]. Each is posted in by that club's own number. */
+export function partnerGroups(rideId, clubId = null) {
+  return db.prepare(`SELECT club_id, group_jid AS jid, organiser_label AS label FROM ride_partner_groups WHERE ride_id = ? ${clubId ? "AND club_id = ?" : ""} ORDER BY position, rowid`)
+    .all(...(clubId ? [rideId, clubId] : [rideId]));
 }
 
-export function enqueueRideEvent(ride, kind, onlyGroups = null) {
-  if (!postingConfigured(ride.club_id)) return;
+/**
+ * Every place an activity posts: [{ clubId, jid }]. The host club's groups (jid null = its default group,
+ * for activities from before groups were chosen), then each partner club's groups.
+ */
+export function rideTargets(ride) {
+  const own = rideGroups(ride).map((g) => ({ clubId: ride.club_id, jid: g.jid }));
+  return [...(own.length ? own : [{ clubId: ride.club_id, jid: null }]), ...partnerGroups(ride.id).map((g) => ({ clubId: g.club_id, jid: g.jid }))];
+}
+
+// The same club and group as @c/@g. An outbox row with no group of its own belongs to the activity's first group (@p).
+export const SAME_GROUP = "(club_id = @c AND (group_jid IS @g OR (group_jid IS NULL AND @g IS @p)))";
+
+/**
+ * One post per target, spread out per number: each club's first goes at once, each next one of that
+ * club 20 to 60 seconds after its last. Clubs without posting set up are left out.
+ */
+function perGroup(ride, targets, make) {
+  const all = rideTargets(ride);
+  const list = targets || all;
+  const byClub = new Map();
+  for (const t of list) byClub.set(t.clubId, [...(byClub.get(t.clubId) || []), t.jid]);
+  for (const [clubId, jids] of byClub) {
+    if (!postingConfigured(clubId)) continue;
+    let at = 0;
+    jids.forEach((jid, i) => { if (i) at += jitter(STAGGER_MS[0], STAGGER_MS[1]); make(clubId, jid, at, all.length); });
+  }
+}
+/** Host-club groups only, as targets. */
+export const ownTargets = (ride, jids) => jids.map((jid) => ({ clubId: ride.club_id, jid }));
+
+export function enqueueRideEvent(ride, kind, targets = null) {
   if (kind === "ride_cancelled") {
     db.prepare("UPDATE outbox SET status = 'skipped', last_error = 'ride cancelled' WHERE ride_id = ? AND status = 'pending'").run(ride.id);
   }
   const first = Date.now() + jitter(3000, 9000);
-  perGroup(ride, onlyGroups, (groupJid, at) => insert({ clubId: ride.club_id, rideId: ride.id, kind, groupJid, notBefore: first + at }));
+  perGroup(ride, targets, (clubId, groupJid, at) => insert({ clubId, rideId: ride.id, kind, groupJid, notBefore: first + at }));
 }
 
 /**
  * Called on every RSVP change. Coalesces: if a list post for this activity is already
- * waiting, it will pick up this change when it is sent; otherwise schedule one
- * no sooner than 30 seconds after the previous list post for the ride.
+ * waiting in a group, it will pick up this change when it is sent; otherwise schedule one
+ * no sooner than 30 seconds (2 minutes when it is in several groups) after that group's last list post.
  */
 export function enqueueRiderList(ride) {
-  if (!postingConfigured(ride.club_id)) return;
-  perGroup(ride, null, (groupJid, at, count) => {
-    const p = { g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
+  perGroup(ride, null, (clubId, groupJid, at, count) => {
+    const p = { c: clubId, g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
     const waiting = groupJid === null
-      ? db.prepare("SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'pending'").get(p)
+      ? db.prepare("SELECT 1 FROM outbox WHERE ride_id = @r AND club_id = @c AND kind = 'rider_list' AND status = 'pending'").get(p)
       : db.prepare(`SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'pending' AND ${SAME_GROUP}`).get(p);
     if (waiting) return;
     const last = (groupJid === null
-      ? db.prepare("SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'sent'").get(p)
+      ? db.prepare("SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = @r AND club_id = @c AND kind = 'rider_list' AND status = 'sent'").get(p)
       : db.prepare(`SELECT MAX(sent_at) AS t FROM outbox WHERE ride_id = @r AND kind = 'rider_list' AND status = 'sent' AND ${SAME_GROUP}`).get(p)).t;
     const gap = count > 1 ? MULTI_LIST_INTERVAL_MS : LIST_INTERVAL_MS;
     const earliest = Math.max(Date.now() + FIRST_LIST_DELAY_MS + at, last ? new Date(last).getTime() + gap : 0);
-    insert({ clubId: ride.club_id, rideId: ride.id, kind: "rider_list", groupJid, notBefore: earliest + jitter(0, 15000) });
+    insert({ clubId, rideId: ride.id, kind: "rider_list", groupJid, notBefore: earliest + jitter(0, 15000) });
   });
 }
 
-/** One post in the activity's group asking people to add photos and videos (media-prompts.js). Never twice. */
+/** One post in each of the activity's groups asking people to add photos and videos (media-prompts.js). Never twice. */
 export function enqueueMediaPost(ride) {
-  if (!postingConfigured(ride.club_id) || !rideGroups(ride).length) return;
+  if (!rideGroups(ride).length) return;
   const first = Date.now() + jitter(20000, 60000);
-  perGroup(ride, null, (groupJid, at) => {
-    const p = { g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
+  perGroup(ride, null, (clubId, groupJid, at) => {
+    const p = { c: clubId, g: groupJid, p: ride.wa_group_jid || null, r: ride.id };
     if (db.prepare(`SELECT 1 FROM outbox WHERE ride_id = @r AND kind = 'media' AND ${SAME_GROUP}`).get(p)) return;
-    insert({ clubId: ride.club_id, rideId: ride.id, kind: "media", groupJid, notBefore: first + at });
+    insert({ clubId, rideId: ride.id, kind: "media", groupJid, notBefore: first + at });
   });
 }
 

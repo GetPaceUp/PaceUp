@@ -99,6 +99,21 @@ export function resolveJoiner(clubId, { phone, name, deviceHash }) {
   return { user_id: person.user_id || null, roster_id: person.roster_id || null, name: person.name };
 }
 
+/**
+ * The same, for an activity several clubs post (partner clubs, partners.js): a member of any of them can join.
+ * The host club is checked first; a number in none of them gets the usual "for club members".
+ */
+export function resolveJoinerAny(clubIds, args) {
+  if (clubIds.length === 1) return resolveJoiner(clubIds[0], args);
+  if (args.phone == null || !String(args.phone).replace(/\D/g, "")) {
+    const clubId = clubIds.find((id) => rememberedPerson(id, args.deviceHash));
+    return resolveJoiner(clubId || clubIds[0], args);
+  }
+  const mobile = cleanPhone(args.phone);
+  const clubId = mobile && clubIds.find((id) => memberByPhone(id, mobile));
+  return resolveJoiner(clubId || clubIds[0], args);
+}
+
 // ---------------------------------------------------------------- asking to join
 
 export function joinRequestText(req, ride) {

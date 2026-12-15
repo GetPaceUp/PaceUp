@@ -98,6 +98,34 @@ function ShareButtons({ ride }) {
       <button type="button" className="secondary-button" onClick={() => copy("link", rideUrl(ride.code))}>{copied === "link" ? "Link copied" : "Copy link"}</button>
       {/* For admins of groups PaceUp isn't in: the post without a frozen list. The link is always live. */}
       {!manual && <button type="button" className="secondary-button" onClick={() => copy("post", shareText(ride))}>{copied === "post" ? "Post copied" : "Copy post for other admins"}</button>}
+      {!manual && ride.partners && <PartnerShare ride={ride} />}
+    </div>
+  );
+}
+
+// Another club on PaceUp posts it in its own groups, from its own number: one link for its admin.
+function PartnerShare({ ride }) {
+  const [link, setLink] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  async function make() {
+    setBusy(true); setError("");
+    try { setLink((await api(`/api/clubs/${ride.club.id}/rides/${ride.id}/partner-links`, { method: "POST" })).link); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="partner-share">
+      {!link
+        ? <button type="button" className="secondary-button" disabled={busy} onClick={make}>{busy ? "One moment…" : "Share with another club"}</button>
+        : <div className="partner-link">
+            <p>Send this to the other club's admin.</p>
+            <a className="button-link wa-button" href={`https://wa.me/?text=${encodeURIComponent(link.text)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+            <button type="button" className="text-button" onClick={() => navigator.clipboard?.writeText(link.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? "Copied" : "Copy message"}</button>
+          </div>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {ride.partners.length > 0 && <p className="partner-list">Also posted by {ride.partners.map((p) => `${p.name} (${p.groups} ${p.groups === 1 ? "group" : "groups"})`).join(", ")}</p>}
     </div>
   );
 }
@@ -106,7 +134,7 @@ function ShareButtons({ ride }) {
 
 // One field that opens to the club's groups, a tick box beside each name. The closed field lists the picked groups.
 // Each picked group can show its own "Organiser:" name. Groups already posted in stay ticked (more can be added).
-function GroupPicker({ groups, value, onChange, locked, clubName }) {
+export function GroupPicker({ groups, value, onChange, locked, clubName }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const find = (jid) => value.find((g) => g.jid === jid);
@@ -600,7 +628,7 @@ function PeopleList({ ride, people, busy, onRemove, start = 1 }) {
 const HISTORY = {
   created_published: "Created and published", created_draft: "Saved as draft", published: "Published", unpublished: "Unpublished",
   cancelled: "Cancelled", edited: "Edited", participant_removed: "Removed a participant",
-  marked_no_show: "Marked a no-show", unmarked_no_show: "Undid a no-show"
+  marked_no_show: "Marked a no-show", unmarked_no_show: "Undid a no-show", partner_added: "Shared with"
 };
 function History({ items }) {
   if (!items?.length) return null;

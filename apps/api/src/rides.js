@@ -6,8 +6,9 @@
 // phone (or the signed-in member) can change or cancel it.
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { db, DomainError, getClubMembership } from "./db.js";
-import { enqueueRideEvent, enqueueRiderList, clubGroups, rideGroups } from "./whatsapp/outbox.js";
-import { resolveJoiner, askToJoin, rememberedPerson } from "./members-only.js";
+import { enqueueRideEvent, enqueueRiderList, clubGroups, rideGroups, rideTargets, ownTargets } from "./whatsapp/outbox.js";
+import { resolveJoinerAny, askToJoin, rememberedPerson } from "./members-only.js";
+import { partnersOf, partnerClubIds } from "./partners.js";
 import { queuePush } from "./push.js";
 import { celebrateFirstJoin, logStep } from "./guide.js";
 import { shortName } from "./whatsapp/messages.js";
@@ -173,9 +174,21 @@ function findMyRsvp(ride, { userId, member, deviceHash }) {
  * details and who's going (the names the club knows them by). Admins also see
  * whether each person is on the roster, and the change history. Drafts exist only for admins.
  */
+/** The clubs whose members can join: the host, then each partner club posting it in its groups. */
+const joinClubs = (ride) => [ride.club_id, ...partnerClubIds(ride.id)];
+/** The viewer's membership of the host club, or else of a partner club (members of either join as themselves). */
+function anyMembership(ride, userId) {
+  if (!userId) return null;
+  const own = getClubMembership(ride.club_id, userId);
+  if (own) return own;
+  for (const clubId of partnerClubIds(ride.id)) { const m = getClubMembership(clubId, userId); if (m) return { ...m, partner: true }; }
+  return null;
+}
+const knownAs = (ride, deviceHash) => { for (const clubId of joinClubs(ride)) { const p = rememberedPerson(clubId, deviceHash); if (p) return p.name; } return null; };
+
 export function rideView(ride, { userId = null, deviceHash = null } = {}) {
-  const membership = userId ? getClubMembership(ride.club_id, userId) : null;
-  const admin = isAdmin(membership);
+  const membership = anyMembership(ride, userId);
+  const admin = !membership?.partner && isAdmin(membership);
   if (ride.status === "draft" && !admin) return null;
   const list = participants(ride.id);
   const mine = findMyRsvp(ride, { userId, member: Boolean(membership), deviceHash });
@@ -203,8 +216,8 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     })),
     my_rsvp: mine?.status === "going" ? { id: mine.id, name: list.find((p) => p.id === mine.id)?.name || mine.participant_name, listed: Boolean(mine.user_id || mine.roster_id), join_point: ride.meeting_point_2 ? mine.join_point : 1 } : null,
     // known_as: this phone was checked as a club member before, so joining is one tap.
-    viewer: { signed_in: Boolean(userId), member: Boolean(membership), admin, known_as: !membership && deviceHash ? (rememberedPerson(ride.club_id, deviceHash)?.name || null) : null },
-    ...(admin ? { wa_group_jid: ride.wa_group_jid || null, wa_groups: rideGroups(ride) } : {})
+    viewer: { signed_in: Boolean(userId), member: Boolean(membership), admin, known_as: !membership && deviceHash ? knownAs(ride, deviceHash) : null },
+    ...(admin ? { wa_group_jid: ride.wa_group_jid || null, wa_groups: rideGroups(ride), partners: partnersOf(ride.id) } : {})
   };
   if (admin) {
     view.history = rideHistory(ride.id);
@@ -333,8 +346,9 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     else if (ride.status === "published" && updated.status === "published") {
       // A group added after publishing gets the full post, as new. The others carry on as before.
       const added = groupPlan ? groupPlan.map((g) => g.jid).filter((jid) => !had.some((g) => g.jid === jid)) : [];
-      if (added.length) enqueueRideEvent(updated, "ride_published", added);
-      const posted = had.map((g) => g.jid);
+      if (added.length) enqueueRideEvent(updated, "ride_published", ownTargets(updated, added));
+      // Changes go to every group already posted in, partner clubs' groups included.
+      const posted = rideTargets(updated).filter((t) => !(t.clubId === updated.club_id && added.includes(t.jid)));
       if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated", added.length ? posted : null);
       if ("capacity" in changes) enqueueRiderList(updated);
     }
@@ -376,7 +390,7 @@ export function setRsvp(code, { userId = null, deviceHash = null, status, name =
     if (ride.status === "cancelled") throw new DomainError(409, "This activity was cancelled.");
     if (!joiningOpen(ride)) throw new DomainError(409, "This one has started. Joining is closed.");
 
-    const membership = userId ? getClubMembership(ride.club_id, userId) : null;
+    const membership = anyMembership(ride, userId);
     if (!membership && !deviceHash && status === "going") throw new DomainError(400, "Your browser blocked cookies, so we can't save your RSVP. Allow cookies and try again.");
     let row = findMyRsvp(ride, { userId, member: Boolean(membership), deviceHash });
     if (membership && row && row.user_id !== userId) row = null; // this phone's row is someone else's
@@ -409,7 +423,7 @@ export function setRsvp(code, { userId = null, deviceHash = null, status, name =
       who.user_id = userId;
       displayName = db.prepare("SELECT name FROM users WHERE id = ?").get(userId).name;
     } else {
-      const person = resolveJoiner(ride.club_id, { phone, name, deviceHash });
+      const person = resolveJoinerAny(joinClubs(ride), { phone, name, deviceHash });
       who = { user_id: person.user_id, roster_id: person.roster_id };
       displayName = person.name;
     }
@@ -643,7 +657,7 @@ export function registerRideRoutes(app, { requireClubRole, optionalUser, isProdu
   }, async (request, reply) => {
     try {
       const ride = getRideByCode(request.params.code);
-      const membership = request.userId && ride ? getClubMembership(ride.club_id, request.userId) : null;
+      const membership = request.userId && ride ? anyMembership(ride, request.userId) : null;
       // Members act as themselves; everyone else needs this browser's device token.
       const deviceHash = membership ? deviceHashOf(request) : (request.body.status === "going" ? ensureDevice(request, reply) : deviceHashOf(request));
       const result = setRsvp(request.params.code, { userId: request.userId, deviceHash, status: request.body.status, name: request.body.name, phone: request.body.phone, joinPoint: request.body.join_point });
