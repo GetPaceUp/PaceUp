@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keeps the VM's small disk from filling up (it did on 18 Dec 2026 and stopped WhatsApp from saving its login).
 # auto-deploy.sh runs this every minute as root; it only acts once an hour:
-#   - journal capped at 200 MB
+#   - journal capped at 200 MB; rotated logs deleted; syslog or any .log over 200-300 MB emptied
 #   - on-server DB backups: newest 5 pre-deploy, newest 7 nightly
 #   - old Caddyfile / env backups: newest 3 each
 #   - package caches emptied
@@ -20,6 +20,11 @@ keep_newest() { # $1 = dir, $2 = name glob, $3 = how many to keep
   find "$1" -maxdepth 1 -type f -name "$2" -printf '%T@ %p\n' | sort -rn | tail -n +"$(( $3 + 1 ))" | cut -d' ' -f2- | while read -r f; do rm -f -- "$f"; done
 }
 journalctl --vacuum-size=200M >/dev/null 2>&1 || true
+# Plain log files (this is what actually filled the disk: syslog grew to 1.7 GB). Rotated copies go; a big live file is emptied.
+LOG_DIR="${LOG_DIR:-/var/log}"
+find "$LOG_DIR" -maxdepth 1 -type f \( -name '*.[0-9]' -o -name '*.gz' \) -delete 2>/dev/null || true
+find "$LOG_DIR" -maxdepth 3 -type f -name '*.log' -size +200M -exec truncate -s 0 {} \; 2>/dev/null || true
+for f in syslog kern.log auth.log; do [ -f "$LOG_DIR/$f" ] && [ "$(stat -c %s "$LOG_DIR/$f")" -gt 314572800 ] && truncate -s 0 "$LOG_DIR/$f"; done
 keep_newest "$STATE_DIR/backups" 'paceup-pre-auto-*' 5
 keep_newest "$STATE_DIR/backups/nightly" '*' 7
 keep_newest /etc/caddy 'Caddyfile.bak-*' 3
