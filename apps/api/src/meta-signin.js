@@ -57,7 +57,7 @@ export async function sendMetaText(to, body, { fetchImpl = fetch } = {}) {
     if (env("ECHO_SEND_URL") && env("ECHO_API_KEY")) {
       const res = await fetchImpl(env("ECHO_SEND_URL"), {
         method: "POST",
-        headers: { Authorization: `Bearer ${env("ECHO_API_KEY")}`, "Content-Type": "application/json" },
+        headers: { "X-PaceUp-Key": env("ECHO_API_KEY"), "Content-Type": "application/json" },
         body: JSON.stringify({ channel: "whatsapp", to, text: body, source: "paceup-signin" }),
         signal: AbortSignal.timeout(10000)
       });

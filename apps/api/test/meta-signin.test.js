@@ -110,7 +110,7 @@ test("replies go through Echo when its send URL is set", async () => {
   const ok = await sendMetaText("919800000000", "hi", { fetchImpl: async (url, init) => { seen = { url, init }; return { ok: true }; } });
   assert.equal(ok, true);
   assert.equal(seen.url, "https://echo.test/send");
-  assert.equal(seen.init.headers.Authorization, "Bearer k");
+  assert.equal(seen.init.headers["X-PaceUp-Key"], "k");
   assert.deepEqual(JSON.parse(seen.init.body), { channel: "whatsapp", to: "919800000000", text: "hi", source: "paceup-signin" });
   delete process.env.ECHO_SEND_URL; delete process.env.ECHO_API_KEY;
 });
