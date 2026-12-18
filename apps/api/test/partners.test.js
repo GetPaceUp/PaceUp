@@ -52,6 +52,10 @@ test("only the host's admins make a share link; the link text names the host clu
   const res = await call("POST", `/api/clubs/${host.clubId}/rides/${ride.id}/partner-links`, { cookie: host.cookie });
   assert.equal(res.statusCode, 201, res.body);
   link = res.json().link;
+  // With an "Organiser:" name on its group, the link goes by that name instead of the club's.
+  db.prepare("UPDATE ride_groups SET organiser_label = 'GRC Community' WHERE ride_id = ?").run(ride.id);
+  assert.match((await call("POST", `/api/clubs/${host.clubId}/rides/${ride.id}/partner-links`, { cookie: host.cookie })).json().link.text, /^\*GRC Community\* invited/);
+  db.prepare("UPDATE ride_groups SET organiser_label = NULL WHERE ride_id = ?").run(ride.id);
   assert.match(link.url, /^https:\/\/paceup\.example\/co\/[A-Za-z0-9_-]{12}$/);
   assert.match(link.text, /Giant Riding Club/);
   assert.match(link.text, /Pre GRC Ride/);
