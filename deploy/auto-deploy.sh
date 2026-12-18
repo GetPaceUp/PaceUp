@@ -47,6 +47,7 @@ main() {
   exec 9>"$LOCK_FILE"; flock -n 9 || exit 0
   [ -e "$PAUSE_FILE" ] && exit 0
   cd "$APP" || exit 0
+  [ -x "$APP/deploy/disk-care.sh" ] && APP="$APP" RUN_AS="$RUN_AS" STATE_DIR="$STATE_DIR" "$APP/deploy/disk-care.sh"   # hourly housekeeping, see the file
   run git fetch -q origin live || { log "fetch failed, will retry"; exit 0; }
   local cur new short failed_file
   cur=$(run git rev-parse HEAD); new=$(run git rev-parse origin/live)
