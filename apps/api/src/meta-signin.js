@@ -19,7 +19,9 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const hashToken = (t) => createHash("sha256").update(`wa-login:${String(t).toUpperCase()}`).digest("hex");
 const env = (k) => process.env[k] || "";
 
-export const metaEnabled = () => Boolean(env("META_WA_PHONE_ID") && env("META_WA_TOKEN") && env("META_WA_NUMBER") && (env("META_FORWARD_SECRET") || env("META_WA_APP_SECRET")));
+// Replies go out through Echo when ECHO_SEND_URL is set, else straight to Meta's Graph API.
+const canSend = () => Boolean(env("ECHO_SEND_URL") && env("ECHO_API_KEY")) || Boolean(env("META_WA_PHONE_ID") && env("META_WA_TOKEN"));
+export const metaEnabled = () => Boolean(canSend() && env("META_WA_NUMBER") && (env("META_FORWARD_SECRET") || env("META_WA_APP_SECRET")));
 
 function newToken() {
   const bytes = randomBytes(8);
@@ -49,9 +51,19 @@ export function loginTokenStatus(token) {
   return row.phone ? { state: "sent", phone_tail: row.phone.slice(-5) } : { state: "waiting" };
 }
 
-/** Sends a free-form WhatsApp text from PaceUp's number. Resolves true when Meta accepted it. */
+/** Sends a free-form WhatsApp text from PaceUp's number. Resolves true when Echo or Meta accepted it. */
 export async function sendMetaText(to, body, { fetchImpl = fetch } = {}) {
   try {
+    if (env("ECHO_SEND_URL") && env("ECHO_API_KEY")) {
+      const res = await fetchImpl(env("ECHO_SEND_URL"), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env("ECHO_API_KEY")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: "whatsapp", to, text: body, source: "paceup-signin" }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!res.ok) { console.error(`Echo send failed ${res.status}: ${(await res.text()).slice(0, 300)}`); return false; }
+      return true;
+    }
     const res = await fetchImpl(`https://graph.facebook.com/${env("META_WA_API_VERSION") || "v23.0"}/${env("META_WA_PHONE_ID")}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${env("META_WA_TOKEN")}`, "Content-Type": "application/json" },
