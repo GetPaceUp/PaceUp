@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const WORKER_STALE_S = 5 * 60;
+const BACKUP_STALE_H = 26;
 const CODES = {
   "401": "the phone unlinked PaceUp",
   "403": "WhatsApp blocked this number",
@@ -33,6 +34,14 @@ export function problems(health) {
     const why = d.code ? ` WhatsApp's reason: ${d.code}${CODES[d.code] ? ` (${CODES[d.code]})` : ""}.` : "";
     out.push(`${d.club}: not connected${hours(d.down_hours)}.${why}`);
   }
+  // Off-server backup to Google Drive (deploy/drive-backup.cjs). An older server that does not report it yet is not a problem.
+  const b = health.drive_backup;
+  if (b) {
+    if (!b.connected) out.push("Backups are not going to Google Drive: Drive is not connected on the server yet. There is no off-server backup until it is.");
+    else if (b.age_hours == null || b.age_hours > BACKUP_STALE_H) {
+      out.push(`No backup has reached Google Drive${b.age_hours == null ? " yet" : ` for ${Math.round(b.age_hours)} hours`}.${b.error ? ` Last error: ${b.error}` : ""}`);
+    }
+  }
   return out.length ? out : null;
 }
 
@@ -46,8 +55,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const p = problems(health);
   if (p) {
     const body = ["Checked " + new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC.", "", ...p.map((l) => `- ${l}`), "",
-      "This issue closes itself once every number is back. Running version: " + (health?.version || "unknown") + "."].join("\n");
+      "This issue closes itself once everything is back to normal. Running version: " + (health?.version || "unknown") + "."].join("\n");
     writeFileSync(join(dir, "problem.md"), body);
     console.log(body);
-  } else console.log("All WhatsApp numbers connected.");
+  } else console.log("All WhatsApp numbers connected and backups current.");
 }
