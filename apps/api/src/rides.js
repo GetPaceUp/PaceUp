@@ -13,6 +13,7 @@ import { queuePush } from "./push.js";
 import { celebrateFirstJoin, logStep } from "./guide.js";
 import { shortName } from "./whatsapp/messages.js";
 import { posterUrl, checkPoster } from "./posters.js";
+import { kmTogether } from "./recap.js";
 import { mediaView, startUpload, finishUpload, removeMedia, claimByPhone, mediaPublicKey } from "./media.js";
 import { absentWindow, noShowIds, noShowCounts, setNoShow, ABSENT_LOCK_MS } from "./no-shows.js";
 
@@ -222,6 +223,8 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
   if (admin) {
     view.history = rideHistory(ride.id);
     view.absent = absentWindow(ride);
+    // For the recap card, once it has started.
+    if (started) view.recap = { came: list.filter((p) => !marked.has(p.id)).length, km: kmTogether(ride) };
   }
   return view;
 }

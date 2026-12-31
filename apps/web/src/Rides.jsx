@@ -1,7 +1,9 @@
 import { ActivityPitch } from "./Pitch.jsx";
+import { Pack, skyAt } from "./Pack.jsx";
+import { Page } from "./Shell.jsx";
+import { RecapPage } from "./Recap.jsx";
 import { useEffect, useRef, useState } from "react";
 import { NoShowMarker, NoShowBadge } from "./NoShows.jsx";
-import { MostRegular } from "./Regulars.jsx";
 import { MediaBlock } from "./Media.jsx";
 import { GettingStarted, LiveNow, formTip } from "./Guide.jsx";
 
@@ -67,8 +69,15 @@ export const paceText = (pace, category) => {
   return /^[\d.:–\s]+$/.test(p) && PACE_UNIT[category] ? `${p} ${PACE_UNIT[category]}` : p;
 };
 const when = (iso) => `${new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, ${timeOnly(iso)}`;
+/** "Today", "Tomorrow" or "In 3 days"; nothing once it has started or is weeks away. */
+const countdown = (iso) => {
+  const start = new Date(iso), now = new Date();
+  if (start <= now) return null;
+  const days = Math.round((new Date(start.getFullYear(), start.getMonth(), start.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  return days === 0 ? "Today" : days === 1 ? "Tomorrow" : days <= 14 ? `In ${days} days` : null;
+};
 const dayNum = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "2-digit" });
-const monthShort = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short" }).toUpperCase();
+const monthShort = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short" });
 
 const rideUrl = (code) => `${window.location.origin}/r/${code}`;
 const pad = (n) => String(n).padStart(2, "0");
@@ -200,11 +209,11 @@ const HINTS = {
   style: "No-drop: nobody is left behind. Racing: full gas. Drafting: ride close in a line. Trails: off-road.",
   notes: "Anything else: what to bring, café stop, regroup points.",
   save: "Saves everything except the date and time, so next time you only pick a date.",
-  publish: "Publish posts it in your WhatsApp group and opens joining. Save as draft keeps it hidden."
+  publish: "Publish posts it in your WhatsApp group and opens joining. Save draft keeps it hidden."
 };
 const Info = ({ id, hint, setHint }) => (
   <button type="button" className={hint === id ? "info-btn on" : "info-btn"} aria-label="What's this?" aria-expanded={hint === id}
-    onClick={(e) => { e.preventDefault(); setHint((h) => (h === id ? null : id)); }}>i</button>
+    onClick={(e) => { e.preventDefault(); setHint((h) => (h === id ? null : id)); }}><span>i</span></button>
 );
 const HintText = ({ id, hint }) => (hint === id ? <p className="hint-text" role="note">{HINTS[id]}</p> : null);
 
@@ -214,9 +223,11 @@ const HintText = ({ id, hint }) => (hint === id ? <p className="hint-text" role=
  * firstTime: the person's first activity. The full form, with friendlier labels and one tip under
  * the next thing to fill in (until they tap Got it).
  */
-export function ActivityForm({ clubId, clubName = "", ride = null, defaultCategory = "other", onSaved, onCancel, firstTime = false, autoHints = false, onHintsSeen }) {
+export function ActivityForm({ clubId, clubName = "", ride = null, defaultCategory = "other", onSaved, onCancel, firstTime = false, autoHints = false, onHintsSeen, onPreview }) {
   const blank = { ...emptyForm, category: defaultCategory };
   const [form, setForm] = useState(ride ? formFrom(ride) : blank);
+  // The headline and sky above the form follow what is typed.
+  useEffect(() => { onPreview?.(form); }, [form.title, form.time, form.category]); // eslint-disable-line react-hooks/exhaustive-deps
   // The optional midway meeting point, for people who join on the way.
   const [showMid, setShowMid] = useState(Boolean(ride?.meeting_point_2));
   // The optional poster: shrunk on the phone to a small JPEG, then sent straight to storage.
@@ -422,22 +433,42 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
       {saveTemplate && <p className="panel-copy">Using an existing name updates that template.</p>}
       <HintText id="save" hint={hint} />
       {autoHints && hint !== "publish" && formTip(form, "done") && <p className="hint-text" role="note">{HINTS.publish}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {ride
-        ? <><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button><button type="button" className="text-button" onClick={onCancel}>Close without saving</button></>
-        : <><button type="submit" disabled={saving}>{saving ? "Publishing…" : form.wa_groups.length > 1 ? `Publish to ${form.wa_groups.length} groups` : "Publish"}</button>
-            <div className="add-midway-row"><button type="button" className="text-button" disabled={saving} onClick={() => submit("draft")}>Save as draft</button></div>
-            <HintText id="publish" hint={hint} />
-            {onCancel && <button type="button" className="text-button" onClick={onCancel}>Close</button>}</>}
+      <HintText id="publish" hint={hint} />
+      <div className="form-bar">
+        {error && <p className="error" role="alert">{error}</p>}
+        {ride
+          ? <><button type="button" className="text-button" onClick={onCancel}>Cancel</button><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button></>
+          : <><button type="button" className="text-button" disabled={saving} onClick={() => submit("draft")}>Save draft</button><button type="submit" disabled={saving}>{saving ? "Publishing…" : form.wa_groups.length > 1 ? `Publish to ${form.wa_groups.length} groups` : "Publish"}</button></>}
+      </div>
     </form>
+  );
+}
+
+/** Create or edit, full screen and bright (it is often filled in outdoors), under a live preview of the headline. */
+function FormPage({ heading, onClose, people = 14, ...form }) {
+  const [preview, setPreview] = useState({ title: form.ride?.title || "", time: form.ride ? localTime(form.ride.starts_at) : "", category: form.ride?.category || form.defaultCategory });
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+  return (
+    <main className="create-page bright">
+      <div className="create-hero">
+        <Pack people={people} sky={skyAt(preview.time)} sunX={0.7} sunXTall={0.7} horizon={0.66} horizonTall={0.66} />
+        <div className="create-hero-in">
+          <div className="top"><strong>{heading}</strong><button type="button" className="secondary-button small-button" onClick={onClose}>Close</button></div>
+          <h1>{preview.title.trim() || `Sunday ${(CATEGORIES[preview.category] || CATEGORIES.other).noun}`}</h1>
+        </div>
+      </div>
+      <ActivityForm {...form} onCancel={onClose} onPreview={setPreview} />
+    </main>
   );
 }
 
 // ---------------------------------------------------------------- club dashboard
 
-export function ClubRides({ club }) {
+/** The Activities tab. brand, top, strip, below and tabs are the dashboard's own parts around it. */
+export function ClubRides({ club, brand, top, strip, below, tabs }) {
   const [whatsapp, setWhatsapp] = useState(null);
   const [rides, setRides] = useState([]);
+  const [next, setNext] = useState(null); // the headline: the next activity people can join
   const [tab, setTab] = useState("upcoming");
   const [showForm, setShowForm] = useState(false);
   const [justPublished, setJustPublished] = useState(null);
@@ -463,11 +494,15 @@ export function ClubRides({ club }) {
 
   async function load(which = tab) {
     setLoading(true);
-    try { setRides((await api(`/api/clubs/${club.id}/rides?when=${which}`)).rides); setError(""); } catch (err) { setError(err.message); }
+    try {
+      const list = (await api(`/api/clubs/${club.id}/rides?when=${which}`)).rides;
+      setRides(list); setError("");
+      if (which === "upcoming") setNext(list.find((r) => r.status === "published" && new Date(r.starts_at) > new Date()) || null);
+    } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }
   useEffect(() => {
-    setJustPublished(null); setShowForm(false); setTab("upcoming"); load("upcoming"); setWhatsapp(null); setGuide(null); loadGuide();
+    setJustPublished(null); setShowForm(false); setTab("upcoming"); setNext(null); load("upcoming"); setWhatsapp(null); setGuide(null); loadGuide();
     if (admin) api(`/api/clubs/${club.id}/whatsapp`).then((d) => setWhatsapp(d.whatsapp)).catch(() => {});
   }, [club.id]);
 
@@ -479,42 +514,60 @@ export function ClubRides({ club }) {
   }
   const going = rides.filter((r) => r.status === "published").reduce((n, r) => n + r.going_count, 0);
 
+  if (showForm) return <FormPage heading="New activity" clubId={club.id} clubName={club.name} defaultCategory={rides.find((r) => r.category)?.category || "other"} firstTime={firstTime} autoHints={Boolean(guide && !guide.hints_seen)} onHintsSeen={() => dismissTip("hints")}
+    onClose={() => setShowForm(false)} onSaved={(ride) => { setShowForm(false); window.scrollTo(0, 0); if (ride.status === "published") { loadWhatsapp(); setJustPublished(ride); } setTab("upcoming"); load("upcoming"); loadGuide(); }} />;
+
+  if (justPublished) return <LiveNow ride={justPublished} clubName={club.name} whatsapp={liveWa} share={<ShareButtons ride={justPublished} />} onDone={() => { setJustPublished(null); load(); window.scrollTo(0, 0); }} />;
+
+  const needsGroup = admin && whatsapp && whatsapp.status === "connected" && !whatsapp.group;
+  const offline = admin && whatsapp && whatsapp.status !== "connected" && !(whatsapp.can_manage_number && whatsapp.desired !== "on");
   return (
-    <section className="workspace rides-section">
-      <div className="section-heading">
-        <div><p className="eyebrow">{club.name.toUpperCase()}</p><h2>Activities</h2></div>
-        {admin && guide && !showForm && !firstTime && <button type="button" onClick={openForm}>Create activity</button>}
+    <Page className="dash" left={brand} name={club.name} art={{ people: next ? next.going_count : 12, sky: next ? skyAt(next.starts_at) : "dawn", sunXTall: 0.36, horizonTall: 0.42 }}
+      right={admin && guide && !firstTime && <button type="button" className="create-button" onClick={openForm}>Create activity</button>}>
+      <div className="split">
+        <div className="hero">
+          {next
+            ? <a className="next-up" href={`/r/${next.code}`}>
+                <h1>{next.title}</h1>
+                <span className="when"><strong>{[countdown(next.starts_at), when(next.starts_at)].filter(Boolean).join(", ")}</strong><span>{next.going_count} going</span></span>
+              </a>
+            : <div className="next-up"><h1>{loading && !rides.length ? "" : firstTime ? "Let's get moving." : "What's next?"}</h1></div>}
+        </div>
+        <div className="stack">
+          {top}
+          {guide?.show && <GettingStarted guide={guide} onCreate={openForm} tipOn={tipOn("dash")} onDismissTip={() => dismissTip("dash")} />}
+          {strip}
+          {(needsGroup || offline) && <p className="wa-strip"><span>{needsGroup ? "Pick the WhatsApp group to post in" : "WhatsApp isn't connected. Joining still works."}</span><a href="#connect">Open</a></p>}
+          <section className="glass rides-section">
+            <div className="tabs" role="tablist">
+              {["upcoming", "past"].map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "tab on" : "tab"} onClick={() => { setTab(t); load(t); }}>{t === "upcoming" ? "Upcoming" : "Past"}</button>)}
+              {tab === "upcoming" && rides.length > 0 && <span className="tab-note">{going} going</span>}
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            {!loading && rides.length === 0 && <p className="empty-state">{tab === "past" ? "No past activities yet." : admin ? "Nothing planned yet. Create an activity and share the link with your club." : "Nothing planned yet."}</p>}
+            <div className="ride-list" key={tab}>
+              {rides.map((ride) => (
+                <div className="ride-item" key={ride.id}>
+                  <a className="ride-link" href={`/r/${ride.code}`}>
+                    <div className="ride-date"><b>{dayNum(ride.starts_at)}</b>{monthShort(ride.starts_at)}</div>
+                    <div className="ride-main"><strong>{ride.title}</strong><small>{timeOnly(ride.starts_at)}, {ride.meeting_point}</small></div>
+                  </a>
+                  {ride.status === "draft" ? (admin && tab === "upcoming" ? <button type="button" className="secondary-button small-button" onClick={() => publish(ride)}>Publish</button> : <span className="pill">Draft</span>)
+                    : ride.status === "cancelled" ? <span className="pill">Cancelled</span>
+                    : ride.can_mark ? <a className="pill pill-mark" href={`/r/${ride.code}?absent`}>No-shows?</a>
+                    : ride.no_show_count ? <span className="pill">{ride.going_count - ride.no_show_count} came, {ride.no_show_count} no-show</span>
+                    : tab === "past" ? <span className="pill">{ride.going_count} joined</span>
+                    : ride.capacity && ride.going_count >= ride.capacity ? <span className="pill">Full</span>
+                    : <span className={ride.my_rsvp ? "pill pill-go" : "pill"}>{ride.going_count} going</span>}
+                </div>
+              ))}
+            </div>
+          </section>
+          {below}
+        </div>
       </div>
-      {guide?.show && !showForm && !justPublished && <GettingStarted guide={guide} onCreate={openForm} tipOn={tipOn("dash")} onDismissTip={() => dismissTip("dash")} />}
-      {admin && whatsapp && <p className={`wa-mini ${whatsapp.status === "connected" ? "st-on" : "st-off"}`}><i />WhatsApp {whatsapp.status === "connected" ? `connected${whatsapp.group ? ` · posting to ${whatsapp.group.name}` : " · pick a group below"}` : "not connected · RSVPs still work"}</p>}
-      {showForm && <ActivityForm clubId={club.id} clubName={club.name} defaultCategory={rides.find((r) => r.category)?.category || "other"} firstTime={firstTime} autoHints={Boolean(guide && !guide.hints_seen)} onHintsSeen={() => dismissTip("hints")}
-        onCancel={() => setShowForm(false)} onSaved={(ride) => { setShowForm(false); if (ride.status === "published") { loadWhatsapp(); setJustPublished(ride); } setTab("upcoming"); load("upcoming"); loadGuide(); }} />}
-      {justPublished && <LiveNow ride={justPublished} whatsapp={liveWa} share={<ShareButtons ride={justPublished} />} onDone={() => setJustPublished(null)} />}
-      <div className="tabs" role="tablist">
-        {["upcoming", "past"].map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "tab on" : "tab"} onClick={() => { setTab(t); load(t); }}>{t === "upcoming" ? "Upcoming" : "Past"}</button>)}
-        {tab === "upcoming" && rides.length > 0 && <span className="tab-note">{going} {going === 1 ? "person" : "people"} going</span>}
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!loading && rides.length === 0 && !showForm && <p className="empty-state">{tab === "past" ? "No past activities yet." : admin ? "Nothing planned yet. Create an activity and share the link with your club." : "Nothing planned yet."}</p>}
-      <div className="ride-list">
-        {rides.map((ride) => (
-          <div className="ride-item" key={ride.id}>
-            <a className="ride-link" href={`/r/${ride.code}`}>
-              <div className="ride-date"><b>{dayNum(ride.starts_at)}</b><span>{monthShort(ride.starts_at)}</span></div>
-              <div className="ride-main"><strong>{cat(ride).emoji} {ride.title}</strong><small>{timeOnly(ride.starts_at)}{ride.distance_km ? ` · ${ride.distance_km} km` : ""} · {ride.meeting_point}</small></div>
-            </a>
-            {ride.status === "draft" ? (admin && tab === "upcoming" ? <button type="button" className="secondary-button small-button" onClick={() => publish(ride)}>Publish</button> : <span className="pill">Draft</span>)
-              : ride.status === "cancelled" ? <span className="pill">Cancelled</span>
-              : ride.can_mark ? <a className="pill pill-mark" href={`/r/${ride.code}?absent`}>Mark no-shows</a>
-              : ride.no_show_count ? <span className="pill">{ride.going_count - ride.no_show_count} came · {ride.no_show_count} no-show</span>
-              : tab === "past" ? <span className="pill">{ride.going_count} went</span>
-              : ride.capacity && ride.going_count >= ride.capacity ? <span className="pill">Full</span>
-              : <span className={ride.my_rsvp ? "pill pill-go" : "pill"}>{ride.going_count} going</span>}
-          </div>
-        ))}
-      </div>
-      {admin && <MostRegular club={club} />}
-    </section>
+      {tabs}
+    </Page>
   );
 }
 
@@ -576,8 +629,8 @@ function JoinBox({ code, clubName, joinPoint, onJoined, onClose }) {
   );
 }
 
-/** "Xavier's · 5:45 AM" */
-const pointLabel = (ride, n) => (n === 2 ? `${ride.meeting_point_2} · ${timeOnly(ride.meeting_at_2)}` : `${ride.meeting_point} · ${timeOnly(ride.starts_at)}`);
+/** "Xavier's, 5:45 AM" */
+const pointLabel = (ride, n) => (n === 2 ? `${ride.meeting_point_2}, ${timeOnly(ride.meeting_at_2)}` : `${ride.meeting_point}, ${timeOnly(ride.starts_at)}`);
 
 /** Where will you join? Shown only when the activity has a midway point. */
 function JoinPoint({ ride, value, onChange, disabled }) {
@@ -640,6 +693,31 @@ function History({ items }) {
   );
 }
 
+const ShareIcon = () => <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>;
+const Tick = () => <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="13" fill="#0b6b52" /><path d="m7.5 13.4 3.7 3.7 7.3-7.6" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const Fact = ({ k, map, children }) => <div><dt>{k}</dt><dd>{children}</dd>{map && <a href={map} target="_blank" rel="noreferrer" aria-label={`${k} on the map`}>Map</a>}</div>;
+
+/** "You, Kavya and 11 more", for the panel under the headline. */
+function goingNames(ride) {
+  const names = ride.participants.filter((p) => !p.is_you).map((p) => firstName(p.name));
+  if (ride.my_rsvp) names.unshift("You");
+  if (!names.length) return ride.joining_open && ride.status === "published" ? "Be the first" : "";
+  const first = names.slice(0, 2), more = names.length - first.length;
+  return more ? `${first.join(", ")} and ${more} more` : first.join(" and ");
+}
+
+const calendarStamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+/** Apple devices open the calendar file; everywhere else Google Calendar opens with it filled in. */
+function CalendarLink({ ride, point }) {
+  const mid = point === 2 && ride.meeting_point_2;
+  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  const start = new Date(mid ? ride.meeting_at_2 : ride.starts_at).getTime();
+  const href = apple
+    ? `/api/r/${ride.code}/calendar.ics${mid ? "?point=2" : ""}`
+    : `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: ride.title, dates: `${calendarStamp(start)}/${calendarStamp(start + 2 * 3600000)}`, location: mid ? ride.meeting_point_2 : ride.meeting_point, details: `${ride.club.name}\n${rideUrl(ride.code)}` })}`;
+  return <a className="button-link secondary-button" href={href} {...(apple ? {} : { target: "_blank", rel: "noopener noreferrer" })}>Add to calendar</a>;
+}
+
 export function RidePage({ code }) {
   const [ride, setRide] = useState(null);
   const [state, setState] = useState("loading");
@@ -651,6 +729,8 @@ export function RidePage({ code }) {
   const [cancelReason, setCancelReason] = useState("");
   const [flash, setFlash] = useState("");
   const [joinPoint, setJoinPoint] = useState(1);
+  const [recap, setRecap] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   async function load() {
     try { const r = (await api(`/api/r/${code}`)).ride; setRide(r); if (r.my_rsvp) setJoinPoint(r.my_rsvp.join_point || 1); setState("ready"); }
@@ -681,6 +761,11 @@ export function RidePage({ code }) {
     finally { setBusy(false); }
   }
   const joined = (r) => { setRide(r); setPicking(false); setError(""); setFlash(`Hi ${firstName(r.my_rsvp?.name)} 👋 You're in!`); };
+  async function shareLink() {
+    const link = { title: ride.title, url: rideUrl(ride.code) };
+    if (navigator.share) { navigator.share(link).catch(() => {}); return; }
+    try { await navigator.clipboard.writeText(link.url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* no clipboard */ }
+  }
   async function adminPatch(body, done) {
     setBusy(true); setError("");
     try { setRide((await api(`/api/clubs/${ride.club.id}/rides/${ride.id}`, { method: "PATCH", body: JSON.stringify(body) })).ride); done?.(); }
@@ -694,96 +779,104 @@ export function RidePage({ code }) {
     finally { setBusy(false); }
   }
 
-  const shell = (children) => (
-    <main className="page-shell ride-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{ride?.club.name.toUpperCase() || ""}</span></nav>
-      {children}
-      <footer><span>PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></span><span>Built for every kind of active community.</span></footer>
-    </main>
-  );
-  if (state === "loading") return shell(<p className="empty-state">Loading…</p>);
-  if (state !== "ready") return shell(<section className="workspace ride-card"><h2>Activity not found</h2><p className="panel-copy">{state === "missing" ? "This link may be wrong, or the activity hasn't been published yet." : error}</p><button type="button" className="secondary-button" onClick={() => { setState("loading"); load(); }}>Try again</button></section>);
+  if (state === "loading") return <Page footer={false}><p className="page-note">Loading…</p></Page>;
+  if (state !== "ready") return <Page art={{ people: 0, sky: "night" }}><div className="split"><div className="hero"><h1>Activity not found</h1></div><section className="glass"><p>{state === "missing" ? "This link may be wrong, or the activity hasn't been published yet." : error}</p><button type="button" className="secondary-button" onClick={() => { setState("loading"); load(); }}>Try again</button></section></div></Page>;
 
   const c = cat(ride);
   const open = ride.status === "published" && ride.joining_open;
   const pct = ride.capacity ? Math.min(100, Math.round((ride.going_count / ride.capacity) * 100)) : null;
   const memberOneTap = ride.viewer.member && !ride.my_rsvp;
+  const mine = Boolean(ride.my_rsvp), others = ride.going_count - (mine ? 1 : 0);
 
-  if (editing) return shell(<section className="workspace ride-card"><h2>Edit {c.noun}</h2><ActivityForm clubId={ride.club.id} clubName={ride.club.name} ride={ride} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} /></section>);
+  if (editing) return <FormPage heading={`Edit ${c.noun}`} people={ride.going_count} clubId={ride.club.id} clubName={ride.club.name} ride={ride} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); window.scrollTo(0, 0); load(); }} />;
+  if (recap && ride.recap) return <RecapPage ride={ride} onClose={() => { setRecap(false); window.scrollTo(0, 0); }} />;
 
-  return shell(
-    <section className="workspace ride-card">
-      <p className="eyebrow cat-eyebrow">{c.emoji} {c.label.toUpperCase()} · {ride.club.name.toUpperCase()}</p>
-      {ride.status === "cancelled" && <p className="error">This {c.noun} has been cancelled.{ride.cancel_reason ? ` Reason: ${ride.cancel_reason}` : ""}</p>}
-      {ride.status === "draft" && <p className="panel-copy draft-note">Draft. Only club admins can see this until it's published.</p>}
-      <h2 className="ride-title">{ride.title}</h2>
-      {ride.poster_url && <a href={ride.poster_url} target="_blank" rel="noreferrer"><img className="ride-poster" src={ride.poster_url} alt={`Poster for ${ride.title}`} /></a>}
-      <dl className="ride-meta">
-        <div><dt>When</dt><dd>{when(ride.starts_at)}</dd></div>
-        {ride.meeting_point_2
-          ? <>
-              <div><dt>Meet</dt><dd>{pointLabel(ride, 1)}{ride.map_url && <><br /><a href={ride.map_url} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>
-              <div><dt>Midway</dt><dd>{pointLabel(ride, 2)}{ride.map_url_2 && <><br /><a href={ride.map_url_2} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>
-            </>
-          : <div><dt>Meet</dt><dd>{ride.meeting_point}{ride.map_url && <><br /><a href={ride.map_url} target="_blank" rel="noreferrer">Open in Maps</a></>}</dd></div>}
-        {ride.destination_map_url && <div><dt>Destination</dt><dd><a href={ride.destination_map_url} target="_blank" rel="noreferrer">Open in Maps</a></dd></div>}
-        {(ride.distance_km || ride.pace) && <div><dt>Distance</dt><dd>{[ride.distance_km && `${ride.distance_km} km`, paceText(ride.pace, ride.category)].filter(Boolean).join(" · ")}</dd></div>}
-        {bikeText(ride) && <div><dt>Bike</dt><dd>{bikeText(ride)}</dd></div>}
-        {variantText(ride) && <div><dt>{VARIANTS[ride.category].label}</dt><dd>{variantText(ride)}</dd></div>}
-        <div><dt>Organiser</dt><dd>{ride.club.name}</dd></div>
-        {ride.organiser && <div><dt>Lead</dt><dd>{ride.organiser.name}</dd></div>}
-        {ride.notes && <div><dt>Notes</dt><dd className="ride-notes">{ride.notes}</dd></div>}
-      </dl>
-
-      {open && <div className="ride-actions">
-        {flash && <p className="success-note you-in" role="status">{flash}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        {ride.meeting_point_2 && !(ride.is_full && !ride.my_rsvp) && <JoinPoint ride={ride} value={joinPoint} disabled={busy}
-          onChange={(n) => { setJoinPoint(n); if (ride.my_rsvp && !picking) rsvp({ status: "going", join_point: n, point_only: true }); }} />}
-        {ride.my_rsvp ? <>
-          {!flash && <p className="success-note you-in">You're in as {ride.my_rsvp.name} ✓</p>}
-          {picking
-            ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
-            : <div className="two-col">
-                {!ride.viewer.member && <button type="button" className="secondary-button" disabled={busy} onClick={() => { setPicking(true); setFlash(""); }}>Not you?</button>}
-                <button type="button" className="secondary-button" disabled={busy} onClick={() => rsvp({ status: "cancelled" })}>Can't make it</button>
-              </div>}
-        </> : ride.is_full ? <button type="button" className="big-button" disabled>Full</button>
-          : picking ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
-          : <>
-              <button type="button" className="big-button" disabled={busy} onClick={() => { api(`/api/r/${code}/step`, { method: "POST", body: JSON.stringify({ step: "m_tapped" }) }).catch(() => {}); return memberOneTap || ride.viewer.known_as ? rsvp({ status: "going" }) : setPicking(true); }}>{busy ? "Saving…" : "I'M IN"}</button>
-              {ride.viewer.known_as && <p className="panel-copy known-as">Joining as {ride.viewer.known_as}. <button type="button" className="text-button" onClick={() => setPicking(true)}>Not you?</button></p>}
-            </>}
-      </div>}
-      {ride.status === "published" && !ride.joining_open && <p className="panel-copy">{ride.past ? "This one is over." : "This one has started. Joining is closed."}</p>}
-
-      <div className="going-head"><span>Going</span><strong>{ride.going_count}{ride.capacity ? ` / ${ride.capacity}` : ""}</strong></div>
-      {pct !== null && <div className="meter"><i style={{ width: `${pct}%` }} /></div>}
-      {ride.viewer.admin && ride.absent?.open
-        ? <NoShowMarker ride={ride} onChange={setRide} />
-        : <Participants ride={ride} busy={busy} onRemove={removeParticipant} />}
-      {ride.media && <MediaBlock code={code} title={ride.title} initial={ride.media} peek />}
-      {/* Sell PaceUp to athletes once they're in (or joining is over); never to the club's own admins. */}
-      {!ride.viewer.admin && ride.status !== "draft" && (ride.my_rsvp || !ride.joining_open) && <ActivityPitch />}
-      {!ride.viewer.admin && ride.started && new URLSearchParams(window.location.search).has("absent") &&
-        <p className="panel-copy"><a href={`/?next=${encodeURIComponent(`/r/${code}?absent`)}`}>Sign in as a club admin</a> to mark who didn't turn up.</p>}
-
-      {ride.viewer.admin && ride.status !== "cancelled" && <div className="admin-tools">
-        <h3>Admin tools</h3>
-        {ride.status === "published" && open && <ShareButtons ride={ride} />}
-        <div className="tool-row">
-          {!ride.started && <button type="button" className="secondary-button small-button" onClick={() => setEditing(true)}>Edit details</button>}
-          {ride.status === "draft" && <button type="button" className="small-button" disabled={busy} onClick={() => adminPatch({ status: "published" })}>Publish</button>}
-          {ride.status === "published" && ride.going_count === 0 && !ride.started && <button type="button" className="secondary-button small-button" disabled={busy} onClick={() => adminPatch({ status: "draft" })}>Unpublish</button>}
+  return (
+    <Page className="ride" name={ride.club.name} art={{ people: others, joined: mine, sky: skyAt(ride.starts_at) }}
+      right={ride.status === "published" && <button type="button" className={copied ? "secondary-button small-button" : "secondary-button icon-button"} aria-label="Share" onClick={shareLink}>{copied ? "Link copied" : <ShareIcon />}</button>}>
+      <div className="split">
+        <div className="ride-first">
+          <div className="hero">
+            <h1>{ride.title}</h1>
+            <p className="when"><strong>{[countdown(ride.starts_at), when(ride.starts_at)].filter(Boolean).join(", ")}</strong>
+              {(ride.distance_km || ride.pace) && <span>{[ride.distance_km && `${ride.distance_km} km`, paceText(ride.pace, ride.category)].filter(Boolean).join(" at ")}</span>}</p>
+          </div>
+          <section className="glass">
+            {ride.status === "cancelled" && <p className="error">This {c.noun} has been cancelled.{ride.cancel_reason ? ` Reason: ${ride.cancel_reason}` : ""}</p>}
+            {ride.status === "draft" && <p className="draft-note">Draft. Only club admins can see this until it's published.</p>}
+            <div className="going-head"><strong>{ride.going_count}{ride.capacity ? ` of ${ride.capacity}` : ""} {ride.past ? "joined" : "going"}</strong><small>{goingNames(ride)}</small></div>
+            {pct !== null && <div className="meter"><i style={{ width: `${pct}%` }} /></div>}
+            {error && <p className="error" role="alert">{error}</p>}
+            {open && <div className="ride-actions">
+              {ride.meeting_point_2 && !(ride.is_full && !mine) && <JoinPoint ride={ride} value={joinPoint} disabled={busy}
+                onChange={(n) => { setJoinPoint(n); if (mine && !picking) rsvp({ status: "going", join_point: n, point_only: true }); }} />}
+              {mine ? <>
+                <p className="you-in" role="status"><Tick />{flash || `You're in, ${firstName(ride.my_rsvp.name)}!`}</p>
+                {picking
+                  ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
+                  : <>
+                      <div className="pair">
+                        <CalendarLink ride={ride} point={ride.my_rsvp.join_point} />
+                        <button type="button" className="secondary-button" disabled={busy} onClick={() => rsvp({ status: "cancelled" })}>Can't make it</button>
+                      </div>
+                      {!ride.viewer.member && <p className="panel-copy known-as">Joined as {ride.my_rsvp.name}. <button type="button" className="text-button" disabled={busy} onClick={() => { setPicking(true); setFlash(""); }}>Not you?</button></p>}
+                    </>}
+              </> : <>
+                {flash && <p className="success-note" role="status">{flash}</p>}
+                {ride.is_full ? <button type="button" className="big-button" disabled>Full</button>
+                  : picking ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
+                  : <>
+                      <button type="button" className="big-button glow" disabled={busy} onClick={() => { api(`/api/r/${code}/step`, { method: "POST", body: JSON.stringify({ step: "m_tapped" }) }).catch(() => {}); return memberOneTap || ride.viewer.known_as ? rsvp({ status: "going" }) : setPicking(true); }}>{busy ? "Saving…" : "I'M IN"}</button>
+                      {ride.viewer.known_as && <p className="panel-copy known-as">Joining as {ride.viewer.known_as}. <button type="button" className="text-button" onClick={() => setPicking(true)}>Not you?</button></p>}
+                    </>}
+              </>}
+            </div>}
+            {ride.status === "published" && !ride.joining_open && <p className="panel-copy">{ride.past ? "This one is over." : "This one has started. Joining is closed."}</p>}
+            {ride.status === "published" && ride.recap?.came > 0 && !ride.joining_open && <button type="button" className="primary-button" onClick={() => setRecap(true)}>Make the recap card</button>}
+          </section>
         </div>
-        {ride.status === "published" && !ride.started && (confirmCancel
-          ? <div className="confirm-row cancel-confirm"><span>Cancel this {c.noun} for everyone?{ride.going_count ? ` ${ride.going_count} going will see it's cancelled.` : ""}</span>
-              <input className="cancel-reason" type="text" maxLength={120} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason (optional), e.g. Rain forecast" aria-label="Reason" />
-              <button type="button" disabled={busy} onClick={() => adminPatch({ status: "cancelled", cancel_reason: cancelReason.trim() || null }, () => setConfirmCancel(false))}>Yes, cancel</button><button type="button" className="secondary-button" onClick={() => { setConfirmCancel(false); setCancelReason(""); }}>Keep it</button></div>
-          : <button type="button" className="text-button danger" onClick={() => setConfirmCancel(true)}>Cancel this {c.noun}</button>)}
-        <History items={ride.history} />
-      </div>}
-      {ride.viewer.admin && ride.status === "cancelled" && <History items={ride.history} />}
-    </section>
+
+        <div className="stack ride-more">
+          {ride.poster_url && <a href={ride.poster_url} target="_blank" rel="noreferrer"><img className="ride-poster" src={ride.poster_url} alt={`Poster for ${ride.title}`} /></a>}
+          <dl className="pane ride-meta">
+            <Fact k="Meet" map={ride.map_url}>{pointLabel(ride, 1)}</Fact>
+            {ride.meeting_point_2 && <Fact k="Midway" map={ride.map_url_2}>{pointLabel(ride, 2)}</Fact>}
+            {ride.destination_map_url && <Fact k="Going to" map={ride.destination_map_url}>Destination</Fact>}
+            {bikeText(ride) && <Fact k="Bike">{bikeText(ride)}</Fact>}
+            {variantText(ride) && <Fact k={VARIANTS[ride.category].label}>{variantText(ride)}</Fact>}
+            <Fact k="Organiser">{ride.club.name}</Fact>
+            {ride.organiser && <Fact k="Lead">{ride.organiser.name}</Fact>}
+            {ride.notes && <Fact k="Notes"><span className="ride-notes">{ride.notes}</span></Fact>}
+          </dl>
+          <section className="pane">
+            {ride.viewer.admin && ride.absent?.open
+              ? <NoShowMarker ride={ride} onChange={setRide} />
+              : <Participants ride={ride} busy={busy} onRemove={removeParticipant} />}
+          </section>
+          {ride.media && <section className="pane"><MediaBlock code={code} title={ride.title} initial={ride.media} peek /></section>}
+          {/* Sell PaceUp to athletes once they're in (or joining is over); never to the club's own admins. */}
+          {!ride.viewer.admin && ride.status !== "draft" && (mine || !ride.joining_open) && <ActivityPitch />}
+          {!ride.viewer.admin && ride.started && new URLSearchParams(window.location.search).has("absent") &&
+            <p className="pane panel-copy"><span><a href={`/?next=${encodeURIComponent(`/r/${code}?absent`)}`}>Sign in as a club admin</a> to mark who didn't turn up.</span></p>}
+
+          {ride.viewer.admin && ride.status !== "cancelled" && <section className="pane admin-tools">
+            <h2>Admin tools</h2>
+            {ride.status === "published" && open && <ShareButtons ride={ride} />}
+            <div className="tool-row">
+              {!ride.started && <button type="button" className="secondary-button small-button" onClick={() => setEditing(true)}>Edit details</button>}
+              {ride.status === "draft" && <button type="button" className="small-button" disabled={busy} onClick={() => adminPatch({ status: "published" })}>Publish</button>}
+              {ride.status === "published" && ride.going_count === 0 && !ride.started && <button type="button" className="secondary-button small-button" disabled={busy} onClick={() => adminPatch({ status: "draft" })}>Unpublish</button>}
+            </div>
+            {ride.status === "published" && !ride.started && (confirmCancel
+              ? <div className="confirm-row cancel-confirm"><span>Cancel this {c.noun} for everyone?{ride.going_count ? ` ${ride.going_count} going will see it's cancelled.` : ""}</span>
+                  <input className="cancel-reason" type="text" maxLength={120} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason (optional), e.g. Rain forecast" aria-label="Reason" />
+                  <button type="button" className="danger" disabled={busy} onClick={() => adminPatch({ status: "cancelled", cancel_reason: cancelReason.trim() || null }, () => setConfirmCancel(false))}>Yes, cancel</button><button type="button" className="secondary-button" onClick={() => { setConfirmCancel(false); setCancelReason(""); }}>Keep it</button></div>
+              : <button type="button" className="text-button danger" onClick={() => setConfirmCancel(true)}>Cancel this {c.noun}</button>)}
+            <History items={ride.history} />
+          </section>}
+          {ride.viewer.admin && ride.status === "cancelled" && <section className="pane"><History items={ride.history} /></section>}
+        </div>
+      </div>
+    </Page>
   );
 }

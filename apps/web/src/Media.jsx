@@ -1,3 +1,5 @@
+import { Page } from "./Shell.jsx";
+import { skyAt } from "./Pack.jsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./Rides.jsx";
 
@@ -270,7 +272,7 @@ export function MediaBlock({ code, title, initial, peek = false, page = false })
     const href = `/r/${code}/photos`;
     return (
       <div className="photos">
-        <div className="photos-head"><h3>📸 Photos &amp; videos</h3></div>
+        <div className="photos-head"><h2>Photos and videos</h2></div>
         {items.length > 0 && <a className="photo-grid" href={href} aria-label="Open photos page">
           {items.slice(0, 3).map((m) => <span key={m.id} className="ph"><Thumb m={m} />{m.kind === "video" && <span className="vid">▶ {clock(m.duration_s)}</span>}</span>)}
         </a>}
@@ -332,12 +334,12 @@ export function MediaBlock({ code, title, initial, peek = false, page = false })
   return (
     <div className={page ? "photos photos-page" : "photos"}>
       <div className="photos-head">
-        {page ? <span /> : <h3>📸 Photos &amp; videos</h3>}
+        {page ? <span /> : <h2>Photos and videos</h2>}
         {items.length > 0 && (selecting
           ? <button type="button" className="text-button strong" onClick={() => { setSelecting(false); setPicked(new Set()); }}>Cancel</button>
           : <button type="button" className="text-button strong" onClick={() => setSelecting(true)}>Select</button>)}
       </div>
-      {selecting ? <p className="panel-copy" style={{ margin: 0 }}>Tap the ones you want.</p> : <p className="panel-copy" style={{ margin: 0 }}>Full quality · gone in 1 day</p>}
+      {selecting ? <p className="panel-copy" style={{ margin: 0 }}>Tap the ones you want.</p> : <p className="panel-copy" style={{ margin: 0 }}>Full quality. Gone in 1 day.</p>}
       {note && <p className={uploads.some((u) => u.error) ? "error" : "success-note"} role="status">{note}</p>}
 
       {!selecting && media.paused && <p className="panel-copy">Uploads are paused for now. Try again later.</p>}
@@ -379,23 +381,20 @@ export function PhotosPage({ code }) {
   useEffect(() => {
     api(`/api/r/${code}`).then((d) => { setRide(d.ride); setState("ready"); }).catch((err) => setState(err.status === 404 ? "missing" : "error"));
   }, [code]);
-  const when = ride && new Date(ride.starts_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }).toUpperCase();
   return (
-    <main className="page-shell ride-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{ride?.club?.name?.toUpperCase() || ""}</span></nav>
-      <section className="workspace ride-card">
-        {state === "loading" && <p className="panel-copy">Loading…</p>}
-        {state === "missing" && <p className="panel-copy">We couldn't find that activity.</p>}
-        {state === "error" && <p className="panel-copy">Couldn't load this. Try again in a moment.</p>}
-        {state === "ready" && <>
-          <p className="eyebrow">{ride.title.toUpperCase()} · {when}</p>
-          <h1 className="photos-title">📸 Photos &amp; videos</h1>
+    <Page name={ride?.club?.name} art={{ people: ride?.going_count ?? 0, sky: skyAt(ride?.starts_at) }}>
+      {state === "loading" && <p className="page-note">Loading…</p>}
+      {state === "missing" && <p className="page-note">We couldn't find that activity.</p>}
+      {state === "error" && <p className="page-note">Couldn't load this. Try again in a moment.</p>}
+      {state === "ready" && <div className="split wide">
+        <div className="hero"><h1>Photos and videos</h1><p className="lead">{ride.title}</p></div>
+        <section className="pane">
           {ride.media
             ? <MediaBlock code={code} title={ride.title} initial={ride.media} page />
-            : <p className="panel-copy">Photos open once the activity starts.</p>}
-          <a className="back-link" href={`/r/${code}`}>← Back to the activity</a>
-        </>}
-      </section>
-    </main>
+            : <p>Photos open once the activity starts.</p>}
+          <a className="back-link" href={`/r/${code}`}>Back to the activity</a>
+        </section>
+      </div>}
+    </Page>
   );
 }

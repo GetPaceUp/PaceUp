@@ -31,16 +31,19 @@ export function checkPoster(clubId, posterId) {
   return posterId;
 }
 
-/** The poster's bytes for a WhatsApp post, or null (the post then goes out as text). */
-export async function fetchPoster(ride) {
-  if (!posterUrl(ride)) return null;
-  const key = keyOf(ride.club_id, ride.poster_id);
+/** An uploaded picture's bytes, or null. */
+export async function fetchPicture(clubId, posterId) {
+  if (!mediaEnabled() || !posterId) return null;
+  const key = keyOf(clubId, posterId);
   const t = signTicket({ ops: ["get"], keys: [key], ttlMs: 5 * 60 * 1000 });
   const res = await fetch(`${mediaBase()}/o/${key}?t=${encodeURIComponent(t)}`);
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
   return buf.length && buf.length <= POSTER_MAX_BYTES ? buf : null;
 }
+
+/** The poster's bytes for a WhatsApp post, or null (the post then goes out as text). */
+export const fetchPoster = async (ride) => (posterUrl(ride) ? fetchPicture(ride.club_id, ride.poster_id) : null);
 
 export function registerPosterRoutes(app, { requireClubRole }) {
   const id = { type: "string", pattern: "^[0-9a-fA-F-]{36}$" };

@@ -25,16 +25,16 @@ export function MostRegular({ club }) {
   return (
     <div className="regulars">
       <div className="regulars-head">
-        <h3>🏅 Most regular</h3>
+        <h2>Most regular</h2>
         <span className="month-pick">
           {[data.current, data.previous].map((m, i) => <button key={m} type="button" className={r.month === m ? "on" : ""} aria-pressed={r.month === m} onClick={() => setMonth(m)}>{monthLabel(m)}</button>)}
         </span>
       </div>
-      <p className="panel-copy">Showed up = joined minus no-shows. {r.activities} {r.activities === 1 ? "activity" : "activities"} in {r.month_name}.</p>
+      <p className="panel-copy">{r.activities} {r.activities === 1 ? "activity" : "activities"} in {r.month_name}. No-shows don't count.</p>
       {r.people.length
-        ? <ol className="people">{r.people.map((p) => <li key={p.name}><span className="num">{p.rank}</span><span className="who">{p.name}</span><b>{p.count}</b></li>)}</ol>
+        ? <ol className="reg" key={r.month}>{r.people.map((p, i) => <li key={`${i}-${p.name}`}><div><span>{p.name}</span><b className="num">{p.count}</b></div><div className="reg-bar"><i style={{ width: `${(p.count / r.people[0].count) * 100}%` }} /></div></li>)}</ol>
         : <p className="panel-copy">No one yet this month.</p>}
-      {r.people.length > 0 && <button type="button" disabled={busy} onClick={post}>{busy ? "Posting…" : "Post to group"}</button>}
+      {r.people.length > 0 && <button type="button" className="primary-button" disabled={busy} onClick={post}>{busy ? "Posting…" : "Post to group"}</button>}
       {note && <p className="success-note" role="status">{note}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </div>

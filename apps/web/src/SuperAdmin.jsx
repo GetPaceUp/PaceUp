@@ -1,3 +1,4 @@
+import { Page } from "./Shell.jsx";
 import { GettingStartedFunnel } from "./Guide.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ResetLinkButton } from "./PasswordReset.jsx";
@@ -8,14 +9,14 @@ export default function SuperAdmin() {
  async function load(){setLoading(true);setError("");try{const r=await fetch("/api/platform/overview",{credentials:"include"});if(r.status===401){window.location.href="/";return;}if(!r.ok)throw new Error((await r.json()).error||"Access denied");setData(await r.json());}catch(e){setError(e.message);}finally{setLoading(false);}}
  useEffect(()=>{load();},[]);
  async function role(id,value){setBusy(id);try{const r=await fetch("/api/platform/users/"+id+"/role",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:value})});if(!r.ok)throw new Error((await r.json()).error||"Update failed");await load();}catch(e){setError(e.message);}finally{setBusy("");}}
- return <main className="page-shell platform-shell"><nav className="topbar"><a className="wordmark" href="/"><span className="mark">P</span> paceup</a><span className="topbar-note">PLATFORM CONTROL</span></nav><section className="dashboard"><div className="dashboard-head"><div><p className="eyebrow">PACEUP ADMIN CONSOLE</p><h2>PaceUp Admin</h2><p className="hero-copy">Central platform administration.</p></div><a className="secondary-button" href="/">Club dashboard</a></div>
+ return <Page className="platform-shell" art={null} right={<a className="button-link secondary-button small-button" href="/">Club dashboard</a>}><section><div className="hero"><h1>PaceUp Admin</h1></div>
  {loading&&<p className="empty-state">Loading…</p>}{error&&<p className="error">{error}</p>}
  {!loading&&!data&&!error&&<section className="workspace"><h3>Platform owner access required</h3><p className="panel-copy">Set PACEUP_SUPERADMIN_EMAIL to your registered account email in the production environment and restart the API.</p></section>}
  {data&&<><PlatformStats data={data} />
- <Signups onChange={load} /><GettingStartedFunnel /><CreateClub onCreated={load} /><section className="workspace platform-section"><h2>All clubs</h2><div className="club-list">{data.clubs.map(c=><ClubRow key={c.id} club={c} onChange={load} />)}</div></section>
+ <Signups onChange={load} /><GettingStartedFunnel /><CreateClub onCreated={load} /><section className="pane platform-section"><h2>All clubs</h2><div className="club-list">{data.clubs.map(c=><ClubRow key={c.id} club={c} onChange={load} />)}</div></section>
  <Directory />
- <section className="workspace platform-section"><h2>Users and platform roles</h2><div className="platform-table"><div className="platform-row platform-user-header"><span>User</span><span>Clubs</span><span>Role</span><span>Action</span></div>{data.users.map(u=><div className="platform-row platform-user-row" key={u.id}><span><strong>{u.name}</strong><small>{u.email || (u.phone ? "+" + u.phone : "")}</small></span><span>{u.club_count}<span className="platform-mobile-count"> club{u.club_count === 1 ? "" : "s"}</span></span><span>{u.platform_role === "super_admin" ? "PaceUp Admin" : "User"}</span><span><button className="secondary-button" disabled={busy===u.id} onClick={()=>role(u.id,u.platform_role==="super_admin"?"user":"super_admin")}>{busy===u.id?"Saving…":u.platform_role==="super_admin"?"Remove PaceUp Admin":"Make PaceUp Admin"}</button><ResetLinkButton endpoint={"/api/platform/users/"+u.id+"/password-reset"} name={u.name} /></span></div>)}</div></section>
- <section className="workspace platform-section"><h2>System status</h2><p>API: Online</p><p>WhatsApp: connected per club, from each club's dashboard</p><p>SSL: Managed by deployment configuration</p><button className="secondary-button" onClick={load}>Refresh</button></section></>}</section><footer><span>PACEUP <em className="endorse">by Feet and Pedals</em></span><span>PaceUp Admin console</span></footer></main>;
+ <section className="pane platform-section"><h2>Users and platform roles</h2><div className="platform-table"><div className="platform-row platform-user-header"><span>User</span><span>Clubs</span><span>Role</span><span>Action</span></div>{data.users.map(u=><div className="platform-row platform-user-row" key={u.id}><span><strong>{u.name}</strong><small>{u.email || (u.phone ? "+" + u.phone : "")}</small></span><span>{u.club_count}<span className="platform-mobile-count"> club{u.club_count === 1 ? "" : "s"}</span></span><span>{u.platform_role === "super_admin" ? "PaceUp Admin" : "User"}</span><span><button className="secondary-button" disabled={busy===u.id} onClick={()=>role(u.id,u.platform_role==="super_admin"?"user":"super_admin")}>{busy===u.id?"Saving…":u.platform_role==="super_admin"?"Remove PaceUp Admin":"Make PaceUp Admin"}</button><ResetLinkButton endpoint={"/api/platform/users/"+u.id+"/password-reset"} name={u.name} /></span></div>)}</div></section>
+ <section className="pane platform-section"><h2>System status</h2><p>API: Online</p><p>WhatsApp: connected per club, from each club's dashboard</p><p>SSL: Managed by deployment configuration</p><button className="secondary-button" onClick={load}>Refresh</button></section></>}</section></Page>;
 }
 const api = async (url, options = {}) => {
   const r = await fetch(url, { credentials: "include", ...options, headers: options.body ? { "Content-Type": "application/json" } : undefined });
@@ -71,8 +72,8 @@ function Signups({ onChange }) {
   const remove = async (id) => { setErr(""); try { await api(`/api/platform/signups/${id}`, { method: "DELETE" }); setConfirm(""); load(); onChange?.(); } catch (e) { setErr(e.message); } };
   if (!data) return null;
   const rows = [...data.clubs.map((c) => ({ ...c, kind: "club", at: c.signup_at })), ...data.requests.map((r) => ({ ...r, kind: "request", at: r.created_at }))].sort((a, b) => b.at.localeCompare(a.at));
-  return <section className="workspace platform-section" id="signups">
-    <div className="section-heading"><div><h2>New sign-ups</h2><p className="panel-copy">Clubs that set themselves up at getpaceup.com/start.</p></div><span className="count">{data.this_week} THIS WEEK</span></div>
+  return <section className="pane platform-section" id="signups">
+    <div className="section-heading"><div><h2>New sign-ups</h2><p className="panel-copy">Clubs that set themselves up at getpaceup.com/start.</p></div><span className="count">{data.this_week} this week</span></div>
     {err && <p className="error">{err}</p>}
     {!rows.length && <p className="empty-state">No sign-ups yet. Share getpaceup.com/start with clubs.</p>}
     {rows.map((r) => r.kind === "club"
@@ -171,7 +172,7 @@ function CreateClub({ onCreated }) {
     else if (e.key === "Enter") { e.preventDefault(); pick(sug[active]); }
     else if (e.key === "Escape") setShowSug(false);
   };
-  return <section className="workspace platform-section"><h2>Create a club</h2><p className="panel-copy">Start typing. Clubs in the PaceUp directory fill in their details.</p>
+  return <section className="pane platform-section"><h2>Create a club</h2><p className="panel-copy">Start typing. Clubs in the PaceUp directory fill in their details.</p>
     <form className="stack-form" onSubmit={submit} autoComplete="off">
       <label htmlFor="cc-name">Club name</label>
       <div className="combo">
@@ -191,7 +192,7 @@ function CreateClub({ onCreated }) {
           <option value="Other">Other</option>
         </select>
         {f.activity === "Other" && <input id="cc-act-other" aria-label="Other activity" className="cc-act-other" value={f.otherActivity} onChange={set("otherActivity")} maxLength={80} placeholder="Type the activity" />}</div></div>
-      <p className="eyebrow cc-owner-label">CLUB OWNER</p>
+      <h3>Club owner</h3>
       <p className="panel-copy">The owner links the club's own WhatsApp number. Codes and posts for this club come only from that number. Leave empty to own the club yourself.</p>
       <label htmlFor="cc-admin">Owner's name <span className="optional">(if they're new to PaceUp)</span></label><input id="cc-admin" value={f.adminName} onChange={set("adminName")} maxLength={80} />
       <label htmlFor="cc-phone">Owner's mobile number</label><input id="cc-phone" type="tel" value={f.adminPhone} onChange={set("adminPhone")} placeholder="+91 98765 43210" />
@@ -221,7 +222,7 @@ function Directory() {
     } catch (e) { setMsg({ error: e.message }); } finally { setBusy(false); if (file.current) file.current.value = ""; }
   }
   const total = data ? Object.values(data.counts).reduce((a, b) => a + b, 0) : 0;
-  return <section className="workspace platform-section">
+  return <section className="pane platform-section">
     <h2>Club directory</h2>
     <p className="panel-copy">Every column of your file is kept. Only the name, city and activity are ever used outside this page (to fill in names as you type). Contacts stay here.</p>
     {data && <p className="dir-counts">{total} clubs · {Object.entries(STATUS_LABEL).map(([k, v]) => `${data.counts[k] || 0} ${v.toLowerCase()}`).join(" · ")}</p>}

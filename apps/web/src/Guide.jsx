@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Page } from "./Shell.jsx";
+import { skyAt } from "./Pack.jsx";
 
 /**
  * First-time guide for club owners and admins: a "Getting started" card, one-line tips shown once,
@@ -27,7 +29,7 @@ export function formTip(form, slot) {
 export function GettingStarted({ guide, onCreate, tipOn, onDismissTip }) {
   const step = (done, now, label) => <li className={done ? "gs-done" : now ? "gs-now" : ""}><i aria-hidden="true">{done ? "✓" : ""}</i><span>{label}</span></li>;
   return <div className="guide-card">
-    <h3>Welcome{guide.first_name ? `, ${guide.first_name}` : ""} 👋</h3>
+    <h2>Welcome{guide.first_name ? `, ${guide.first_name}` : ""} 👋</h2>
     <ol className="gs-steps">
       {step(true, false, "Signed in")}
       {step(guide.published, !guide.published, "Create your first activity")}
@@ -46,22 +48,24 @@ export function GettingStarted({ guide, onCreate, tipOn, onDismissTip }) {
 }
 
 /** After Publish: where it went. Posting itself when WhatsApp is linked, otherwise one big Share. */
-export function LiveNow({ ride, whatsapp, share, onDone }) {
+export function LiveNow({ ride, clubName, whatsapp, share, onDone }) {
   const [shareOpen, setShareOpen] = useState(false);
   const checking = whatsapp === undefined;
   const posting = whatsapp?.status === "connected" && whatsapp.group && whatsapp.settings?.post_new_ride !== false;
   const group = posting ? (whatsapp.groups?.find((g) => g.jid === ride.wa_group_jid)?.name || whatsapp.group.name) : null;
-  return <div className="live-now" role="status">
-    <p className="live-emoji" aria-hidden="true">🎉</p>
-    <h3>It's live!</h3>
-    {posting && <p className="live-posted">Posting in {group} ✓</p>}
-    <p className="panel-copy">Names show up as people tap I'M IN.</p>
-    <a className="button-link secondary-button" href={`/r/${ride.code}`}>See the activity</a>
-    {checking ? null : posting
-      ? (shareOpen ? share : <button type="button" className="text-button" onClick={() => setShareOpen(true)}>Share somewhere else</button>)
-      : <><p className="panel-copy live-share-head">Share it in your group:</p>{share}</>}
-    <button type="button" className="text-button" onClick={onDone}>Done</button>
-  </div>;
+  return <Page name={clubName} footer={false} art={{ people: ride.going_count || 0, joined: true, sky: skyAt(ride.starts_at), sunXTall: 0.5, horizonTall: 0.42 }}>
+    <div className="moment">
+      <div className="hero" role="status"><h1>It's live!</h1><p className="lead">{posting ? `Posting in ${group}` : ride.title}</p></div>
+      <section className="glass">
+        <p>Names show up as people tap I'M IN. A new line for everyone who joins.</p>
+        <a className="button-link primary-button" href={`/r/${ride.code}`}>See the activity</a>
+        {checking ? null : posting
+          ? (shareOpen ? share : <button type="button" className="secondary-button" onClick={() => setShareOpen(true)}>Share somewhere else</button>)
+          : <><h2>Share it in your group</h2>{share}</>}
+        <button type="button" className="text-button" onClick={onDone}>Done</button>
+      </section>
+    </div>
+  </Page>;
 }
 
 // ---------------------------------------------------------------- PaceUp Admin
@@ -84,11 +88,11 @@ export function GettingStartedFunnel() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Couldn't load."))))
       .then(setData).catch((e) => setError(e.message));
   }, []);
-  if (error) return <section className="workspace platform-section"><h2>Getting started</h2><p className="error">{error}</p></section>;
+  if (error) return <section className="pane platform-section"><h2>Getting started</h2><p className="error">{error}</p></section>;
   if (!data) return null;
   const steps = data[tab];
   const top = Math.max(1, steps[0]?.n || 0);
-  return <section className="workspace platform-section gs-funnel" id="getting-started">
+  return <section className="pane platform-section gs-funnel" id="getting-started">
     <div className="gs-head"><h2>Getting started</h2><span className="panel-copy">Last {data.days} days</span></div>
     <div className="tabs" role="tablist">
       {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "tab on" : "tab"} onClick={() => setTab(key)}>{label}</button>)}

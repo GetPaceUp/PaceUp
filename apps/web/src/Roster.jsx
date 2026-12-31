@@ -187,14 +187,14 @@ export function RosterPanel({ clubId, onBack }) {
 
   return (
     <section className="admin-panel roster-panel">
-      {onBack && <button type="button" className="text-button back-link" onClick={onBack}>← Back to dashboard</button>}
-      <h3>Member list <span className="count">{data.total}</span></h3>
-      <p className="panel-copy">Members tap "I'm in", type a few letters and pick their name from this list. Nobody signs in.</p>
+      {onBack && <button type="button" className="text-button back-link" onClick={onBack}>Back</button>}
+      <h2>{data.total} {data.total === 1 ? "person" : "people"}</h2>
+      <p className="panel-copy">Anyone here can join with their WhatsApp number. Nobody signs in.</p>
 
       {wa.group ? <div className="roster-source">
         <p><b>{wa.group}</b>: {wa.group_members} members, {wa.group_members - unnamed.count} named{unnamed.count ? `, ${unnamed.count} without a name` : ""}. <span className="panel-copy">Updated {wa.syncing ? "now…" : ago(wa.synced_at)}</span></p>
         <button type="button" className="secondary-button small-button" disabled={busy || wa.syncing || !wa.connected} onClick={sync}>{wa.syncing ? "Reading the group…" : "Refresh from group"}</button>
-      </div> : <p className="panel-copy">Connect WhatsApp below and choose the club group. Its members are added here automatically.</p>}
+      </div> : <p className="panel-copy">Connect WhatsApp in the Club tab and choose the club group. Its members are added here automatically.</p>}
 
       <p className="panel-copy roster-names-how">Names fill in by themselves: the WhatsApp name people set, then the name they type the first time they tap "I'm in". A name you type here always wins. Add someone below only if they aren't in the WhatsApp group.</p>
       {notice && <p className="success-note" role="status">{notice}</p>}
@@ -243,7 +243,7 @@ export function MembersCard({ clubId, onOpen }) {
   return (
     <section className="admin-panel members-card">
       <div><h3>Member list {info?.total != null && <span className="count">{info.total}</span>}</h3>
-        <p className="panel-copy">The names members pick from when they tap "I'm in".{info?.unnamed ? ` ${info.unnamed} group members still need a name.` : ""}</p></div>
+        <p className="panel-copy">Everyone who can join.{info?.unnamed ? ` ${info.unnamed} group members still need a name.` : ""}</p></div>
       <button type="button" className="secondary-button" onClick={onOpen}>Open member list</button>
     </section>
   );

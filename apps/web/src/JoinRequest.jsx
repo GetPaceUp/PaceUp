@@ -2,6 +2,7 @@
 // If they're already a member under another number, the Lead links this number to them instead.
 import { useEffect, useState } from "react";
 import { api } from "./Rides.jsx";
+import { Page } from "./Shell.jsx";
 
 export function JoinRequestPage({ code }) {
   const [req, setReq] = useState(null);
@@ -39,18 +40,18 @@ export function JoinRequestPage({ code }) {
   let body;
   if (state === "loading") body = <p className="empty-state">Loading…</p>;
   else if (state === "signin") body = <>
-    <h2>Add a new member</h2>
+    <h1>Add a new member</h1>
     <p className="panel-copy">Sign in as a club admin to add them.</p>
     <a className="button-link primary-button" href={`/?next=${encodeURIComponent(`/m/${code}`)}`}>Sign in</a>
   </>;
-  else if (state === "error") body = <><h2>Hmm</h2><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to my club</a></>;
-  else if (done === "dismissed") body = <><h2>OK, not now</h2><a className="button-link secondary-button" href="/">Go to my club</a></>;
+  else if (state === "error") body = <><h1>Hmm</h1><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to my club</a></>;
+  else if (done === "dismissed") body = <><h1>OK, not now</h1><a className="button-link secondary-button" href="/">Go to my club</a></>;
   else if (done === "linked") body = <>
     <div className="join-note join-ok"><strong>Done 🙌</strong><span>{req.linked_to} can now join from either number.</span></div>
     <a className="button-link secondary-button" href="/">Go to my club</a>
   </>;
   else if (picking) body = <>
-    <h2>Who is this?</h2>
+    <h1>Who is this?</h1>
     <p className="panel-copy join-req-phone">"{req.name}" · {req.phone}</p>
     {error && <p className="error" role="alert">{error}</p>}
     <label htmlFor="jr-search">Search the member list</label>
@@ -60,15 +61,15 @@ export function JoinRequestPage({ code }) {
     <button type="button" className="text-button" onClick={() => { setPicking(false); setError(""); }}>Back</button>
   </>;
   else if (req.status === "added" || done) body = <>
-    <h2>{req.listed_as || req.name} is in 🎉</h2>
+    <h1>{req.listed_as || req.name} is in 🎉</h1>
     <p className="panel-copy">{done === "group" ? `They'll be added to ${req.group.name} shortly. ` : ""}{first} can tap "I'm in" again and it works.</p>
     <a className="button-link secondary-button" href="/">Go to my club</a>
   </>;
   else {
     const same = req.same_person;
     body = <>
-      <h2>Add {req.name}?</h2>
-      <p className="panel-copy join-req-phone">{req.phone}{req.activity ? ` · wants to join ${req.activity.title}` : ""}</p>
+      <h1>Add {req.name}?</h1>
+      <p className="panel-copy join-req-phone">{req.phone}{req.activity ? `, wants to join ${req.activity.title}` : ""}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {same && <div className="join-same">
         <strong>Same person as {same.name}?</strong>
@@ -85,10 +86,8 @@ export function JoinRequestPage({ code }) {
   }
 
   return (
-    <main className="page-shell ride-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{req?.club.name.toUpperCase() || ""}</span></nav>
-      <section className="workspace ride-card join-req">{body}</section>
-      <footer><span>PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></span><span>Built for every kind of active community.</span></footer>
-    </main>
+    <Page name={req?.club?.name}>
+      <section className="glass start-page join-req">{body}</section>
+    </Page>
   );
 }

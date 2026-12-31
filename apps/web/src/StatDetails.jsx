@@ -11,8 +11,8 @@ export default function PlatformStats({ data }) {
   const [open, setOpen] = useState("");
   return <>
     <div className="platform-stats">{Object.entries(data.counts).map(([k, v]) =>
-      <button type="button" className="workspace stat-card" key={k} onClick={() => setOpen(k)} aria-label={`${v} ${k}. Show list`}>
-        <span>{k.toUpperCase()}</span><strong>{v}</strong><em>View ›</em>
+      <button type="button" className="stat-card" key={k} onClick={() => setOpen(k)} aria-label={`${v} ${k}. Show list`}>
+        <span>{TITLE[k] || k}</span><strong>{v}</strong><em>View</em>
       </button>)}</div>
     {open && <StatSheet kind={open} data={data} onClose={() => setOpen("")} />}
   </>;
