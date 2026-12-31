@@ -304,6 +304,7 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
     if (!form.title || !form.date || !form.time || !form.meeting_point) { setError("Add a title, date, start time and meeting point."); return; }
     const startsAt = new Date(`${form.date}T${form.time}`);
     if (Number.isNaN(startsAt.getTime())) { setError("Check the date and start time."); return; }
+    if (status === "published" && startsAt.getTime() < Date.now() && (!ride || new Date(ride.starts_at).getTime() !== startsAt.getTime())) { setError("That date has already passed. Pick today or a later date."); return; }
     if (mid && !form.mid_time) { setError("Add a time for the midway point."); return; }
     if (mid && minutesBetween(form.time, form.mid_time) < 0) { setError("The midway time should be after the start time."); return; }
     if (status === "published" && groupChoices && !form.wa_groups.length) { setError("Tick at least one group."); return; }
