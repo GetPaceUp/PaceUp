@@ -10,7 +10,7 @@ const { buildApp } = await import("../src/server.js");
 const { db } = await import("../src/db.js");
 const media = await import("../src/media.js");
 const posters = await import("../src/posters.js");
-const { fitCaption } = await import("../src/whatsapp/messages.js");
+const { splitForImage } = await import("../src/whatsapp/messages.js");
 const app = await buildApp({ logger: false, authRateLimit: 1000, publicRateLimit: 1000, purgeMedia: false, sendPushes: false });
 const { call, registerOwner } = makeClient(app);
 
@@ -73,14 +73,13 @@ test("posters are removed 2 days after the activity starts; unused ones after a 
   assert.equal(db.prepare("SELECT poster_id FROM rides WHERE id = ?").get(ride.id).poster_id, null);
 });
 
-test("a long list is trimmed to fit a picture caption", () => {
+test("a post too long for a picture caption goes as title caption plus the full text", () => {
   const names = Array.from({ length: 60 }, (_, i) => `${i + 1}. Person${i} Name${i}.`);
-  const text = ["🚴 *Sunday Pathways Ride*", "Sat 21 Nov", "👇 *Tap the link to join or drop out.*", "https://getpaceup.com/r/abc", "*60 going*", "*Xavier's · 5:45 AM (60)*", ...names, "", "No need to copy/paste this list, it updates itself."].join("\n");
-  const out = fitCaption(text);
-  assert.ok(out.length <= 1024, `${out.length}`);
-  assert.match(out, /\*\+\d+ more\. Full list on the link\.\*\nNo need to copy\/paste this list, it updates itself\.$/);
-  assert.match(out, /\*60 going\*/);
-  assert.equal(fitCaption("short"), "short");
+  const text = ["🚴 *Sunday Pathways Ride*", "Sat 21 Nov", "*60 going*", ...names, "", "No need to copy/paste this list, it updates itself."].join("\n");
+  const out = splitForImage(text);
+  assert.equal(out.caption, "🚴 *Sunday Pathways Ride*");
+  assert.equal(out.followUp, text);
+  assert.deepEqual(splitForImage("short"), { caption: "short", followUp: null });
 });
 
 test.after(async () => { await app.close(); db.close(); rmSync(tempDir, { recursive: true, force: true }); });
