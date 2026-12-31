@@ -19,7 +19,7 @@ import { queueNoShowNudges } from "../no-shows.js";
 import { queueMediaPrompts } from "../media-prompts.js";
 import { queueGuideNudges } from "../guide.js";
 import { regularsText } from "../regulars.js";
-import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName, fitCaption } from "./messages.js";
+import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName, splitForImage } from "./messages.js";
 import { fetchPoster } from "../posters.js";
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -303,7 +303,11 @@ export class WhatsAppWorker {
         // can't be fetched, the post goes out as plain text rather than not at all.
         let image = null;
         if (built.ride?.poster_id) { try { image = await fetchPoster(built.ride); } catch (error) { this.log.warn?.(`[whatsapp] poster skipped: ${error.message}`); } }
-        if (image) await entry.session.sendImage(target, image, fitCaption(built.text));
+        if (image) {
+          const { caption, followUp } = splitForImage(built.text);
+          await entry.session.sendImage(target, image, caption);
+          if (followUp) await entry.session.sendText(target, followUp);
+        }
         else await entry.session.sendText(target, built.text);
         db.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, attempts = attempts + 1, payload = ?, last_error = NULL WHERE id = ?").run(iso(Date.now()), built.payload ?? null, item.id);
         const [lo, hi] = this.sendGapMs;
