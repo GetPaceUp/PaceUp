@@ -1,6 +1,7 @@
 // The link one club sends another: "post our activity in your WhatsApp groups".
 // A club on PaceUp ticks its own groups; its own number posts there, its name as organiser,
 // and everyone joins the same list. A club not on PaceUp yet is asked to join (free).
+import { Page } from "./Shell.jsx";
 import { useEffect, useState } from "react";
 import { api, GroupPicker } from "./Rides.jsx";
 
@@ -40,16 +41,15 @@ export function PartnerPage({ code }) {
   const next = `/?next=${encodeURIComponent(`/co/${code}`)}`;
   let body;
   if (!share && !error) body = <p className="empty-state">Loading…</p>;
-  else if (!share) body = <><h2>Hmm</h2><p className="panel-copy">{error}</p></>;
+  else if (!share) body = <><h1>Hmm</h1><p className="panel-copy">{error}</p></>;
   else {
     const head = <>
-      <p className="eyebrow">FROM {share.host.toUpperCase()}</p>
-      <h2>{a.title}</h2>
-      <p className="panel-copy partner-when">{when(a.starts_at)} · 📍 {a.meeting_point}</p>
+      <h1>{a.title}</h1>
+      <p className="panel-copy partner-when">{when(a.starts_at)}, {a.meeting_point}. From {share.host}.</p>
     </>;
     const join = <>
       <a className="button-link secondary-button" href="/start">Not on PaceUp? Join free</a>
-      <p className="partner-small">Free for clubs, for life.</p>
+      <p className="panel-copy">Free for clubs, for life.</p>
     </>;
     if (share.state !== "open") body = <>{head}<p className="panel-copy">{share.state === "cancelled" ? "This one was cancelled." : "This one has started, so it can't be shared now."}</p></>;
     else if (!share.signed_in) body = <>{head}
@@ -74,7 +74,7 @@ export function PartnerPage({ code }) {
           ? <><p className="panel-copy">{club.name}'s WhatsApp isn't linked to PaceUp yet. Link it, then open this link again.</p><a className="button-link secondary-button" href="/">Go to my club</a></>
           : club && <>
             <GroupPicker groups={club.groups} value={picked} onChange={setPicked} locked={club.posted.map((g) => g.jid)} clubName={club.name} />
-            <p className="partner-small">Posted from {club.name}'s own number.</p>
+            <p className="panel-copy">Posted from {club.name}'s own number.</p>
             {error && <p className="error" role="alert">{error}</p>}
             {(() => { const fresh = picked.filter((g) => !club.posted.some((p) => p.jid === g.jid)).length; return (
               <button type="submit" disabled={busy}>{busy ? "Posting…" : club.posted.length && !fresh ? "Save" : `Post in ${fresh} ${fresh === 1 ? "group" : "groups"}`}</button>); })()}
@@ -84,10 +84,8 @@ export function PartnerPage({ code }) {
   }
 
   return (
-    <main className="page-shell ride-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{share?.host.toUpperCase() || ""}</span></nav>
-      <section className="workspace ride-card partner-page">{body}</section>
-      <footer><span>PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></span><span>Built for every kind of active community.</span></footer>
-    </main>
+    <Page name={share?.host}>
+      <section className="glass start-page partner-page">{body}</section>
+    </Page>
   );
 }

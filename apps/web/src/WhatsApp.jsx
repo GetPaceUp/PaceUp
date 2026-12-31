@@ -142,7 +142,7 @@ function ConnectNumber({ busy, onConnect, lastPhone, expired }) {
 }
 
 const isPhone = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 800px)").matches);
-const scrollToActivities = () => document.querySelector(".rides-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+const openActivities = () => { window.location.hash = ""; };
 
 /** The link code on the same phone as WhatsApp: copy it, jump to WhatsApp, three pictured steps. */
 function CodeSteps({ wa, busy, act, onOther }) {
@@ -199,7 +199,7 @@ function SignupWelcome({ wa, busy, act, onLater, onOther, timedOut, didntLink })
     <button type="button" className="primary-button wa-welcome-btn wa-go" disabled={busy} onClick={connect}>Connect WhatsApp</button>
     <p className="wa-safe">🔒 PaceUp only posts in the group you pick.</p>
     <p className="wa-welcome-small">Takes a minute. Unlink anytime.</p>
-    <button type="button" className="text-button wa-welcome-later" onClick={() => { onLater(); setTimeout(scrollToActivities, 50); }}>Create your first activity first</button>
+    <button type="button" className="text-button wa-welcome-later" onClick={openActivities}>Create your first activity first</button>
   </div>;
   return <div className="wa-welcome">
     {wa.pairing_phone
@@ -220,7 +220,7 @@ export function LinkStrip({ clubId }) {
   if (!wa || !wa.can_manage_number || wa.status === "connected" || wa.desired === "on") return null;
   return <div className="wa-strip" role="note">
     <span>Link WhatsApp to post automatically</span>
-    <button type="button" className="text-button" onClick={() => document.getElementById("connect")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Link</button>
+    <button type="button" className="text-button" onClick={() => { window.location.hash = "connect"; }}>Link</button>
   </div>;
 }
 
@@ -284,7 +284,7 @@ export function WhatsAppPanel({ clubId }) {
     <section className="admin-panel wa-panel" id="connect">
       <h3>WhatsApp</h3>
       <p className="panel-copy">{wa.signup_pending && !connected ? "Last step: link your club's WhatsApp." : "Posts your activities and who's going to your WhatsApp group."}</p>
-      <div className={`wa-status ${cls}`}><i />{label}{connected && wa.phone ? ` · ${wa.phone}` : ""}{connected && wa.group ? ` · posting to ${wa.group.name}` : ""}</div>
+      <div className={`wa-status ${cls}`}><i />{label}{connected && wa.phone ? `, ${wa.phone}` : ""}{connected && wa.group ? `, posting to ${wa.group.name}` : ""}</div>
       {wa.last_error && !connected && <p className="error">{codeExpired ? "That link code expired before it was used. Get a new one below." : wa.last_error}</p>}
 
       {wa.desired !== "on" && (manager

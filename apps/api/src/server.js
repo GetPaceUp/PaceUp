@@ -17,6 +17,7 @@ import { purgeMedia } from "./media.js";
 import { registerPosterRoutes, purgePosters } from "./posters.js";
 import { registerMembersOnlyRoutes } from "./members-only.js";
 import { registerRegularsRoutes } from "./regulars.js";
+import { registerRecapRoutes } from "./recap.js";
 import { registerRosterRoutes } from "./roster.js";
 import { registerOtpRoutes } from "./otp.js";
 import { registerMetaSigninRoutes } from "./meta-signin.js";
@@ -176,6 +177,7 @@ export async function buildApp(options = {}) {
   registerRideRoutes(app, { requireClubRole, optionalUser, isProduction, publicRateLimit: options.publicRateLimit ?? 30 });
   registerPartnerRoutes(app, { requireClubRole, optionalUser });
   registerRegularsRoutes(app, { requireClubRole });
+  registerRecapRoutes(app, { requireClubRole });
   registerRosterRoutes(app, { requireClubRole });
   registerMembersOnlyRoutes(app);
   registerTemplateRoutes(app, { requireClubRole });

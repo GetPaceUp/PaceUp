@@ -8,10 +8,16 @@ import { PeoplePanel } from "./People.jsx";
 import { ResetPage } from "./PasswordReset.jsx";
 import { StartPage, SignupPage } from "./Start.jsx";
 import AlertsCard from "./AlertsCard.jsx";
-import { HomePitch } from "./Pitch.jsx";
+import { HomePitch, TryIt, CLUBS_ON_PACEUP } from "./Pitch.jsx";
+import { MostRegular } from "./Regulars.jsx";
+import { Page, Endorse } from "./Shell.jsx";
 import { JoinRequestPage } from "./JoinRequest.jsx";
 import { PartnerPage } from "./Partner.jsx";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+/** "#connect" is where the set-up links land: the WhatsApp step, on the Club tab. */
+const pageFromHash = () => ({ "#people": "people", "#members": "members", "#club": "club", "#connect": "club" }[window.location.hash] || "home");
+const DEMO_GOING = 24;
 
 const emptyForm = { name: "", email: "", password: "" };
 
@@ -44,14 +50,16 @@ export default function App() {
     if (!user?.id) { setIsSuper(false); return; }
     fetch("/api/auth/me", { credentials: "include" }).then((r) => (r.ok ? r.json() : null)).then((d) => setIsSuper(Boolean(d?.user?.super_admin))).catch(() => {});
   }, [user?.id]);
-  // The member list has its own page (#members) so the dashboard stays short.
-  const [page, setPage] = useState(() => (window.location.hash === "#members" ? "members" : "home"));
+  // Three tabs, one per address, so Back works: activities, #people (with the member list at #members), #club.
+  const [page, setPage] = useState(pageFromHash);
   useEffect(() => {
-    const onHash = () => { setPage(window.location.hash === "#members" ? "members" : "home"); window.scrollTo(0, 0); };
+    const onHash = () => { setPage(pageFromHash()); setNotice(""); setError(""); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const openPage = (name) => { window.location.hash = name === "members" ? "members" : ""; };
+  // Signed-out home: the sign-in panel opens over the sample activity.
+  const [signIn, setSignIn] = useState(() => Boolean(new URLSearchParams(window.location.search).get("next")) || window.location.pathname.startsWith("/invite/"));
+  const [demoIn, setDemoIn] = useState(false);
   const [clubName, setClubName] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [members, setMembers] = useState([]);
@@ -114,6 +122,9 @@ export default function App() {
   }
   useEffect(() => { if (user && selectedClub) loadClubData(selectedClub); }, [user, selectedClub]);
 
+  // On a phone the sign-in panel opens below the headline: bring it into view.
+  const showPanel = useCallback((el) => { if (el && !window.matchMedia("(min-width: 900px)").matches) el.scrollIntoView({ behavior: "smooth", block: "end" }); }, []);
+
   function update(field, value) { setForm((current) => ({ ...current, [field]: value })); }
 
   async function handleSubmit(event) {
@@ -169,84 +180,102 @@ export default function App() {
     } catch (err) { setError(err.message); }
   }
 
-  if (loading) return <main className="page-shell"><p className="empty-state">Loading PaceUp…</p></main>;
+  if (loading) return <Page footer={false}><p className="page-note">Loading…</p></Page>;
+
+  if (!user) return (
+    <Page className="home" footer={false} art={{ people: DEMO_GOING, joined: demoIn && !signIn, sunX: 0.7, horizon: 0.5, sunXTall: 0.66, horizonTall: 0.58 }}
+      right={!inviteToken && <button type="button" className="secondary-button small-button" aria-expanded={signIn} onClick={() => setSignIn((v) => !v)}>{signIn ? "Close" : "Sign in"}</button>}>
+      <div className="home-body">
+        <HomePitch />
+        <div className="home-end">
+          <p className="home-facts">{CLUBS_ON_PACEUP} clubs across India<br /><Endorse /></p>
+          {!signIn ? <TryIt going={DEMO_GOING} joined={demoIn} onToggle={() => setDemoIn((v) => !v)} /> : <section className="glass home-panel" ref={showPanel}>
+            <h2>{inviteToken ? "You have an invitation" : mode === "register" ? "Create your account" : "Club owners and admins"}</h2>
+          {!useEmail ? <>
+            <PhoneAuth key={mode} mode={mode} inviteToken={inviteToken} onDone={(data) => {
+              if (returnToNext()) return;
+              setUser(data.user); setClubs(data.clubs); setSelectedClub(data.clubs[0]?.id || "");
+              if (inviteToken) { window.history.replaceState({}, "", "/"); setInviteToken(""); setNotice("Welcome! You've joined the club."); }
+            }} />
+            <p className="auth-switch"><button type="button" className="text-button" onClick={() => { setUseEmail(true); setError(""); }}>Use email and password instead</button></p>
+          </> : mode === "login" && forgot ? <ForgotPassword onBack={() => setForgot(false)} onDone={(data) => {
+            if (returnToNext()) return;
+            setUser(data.user); setClubs(data.clubs); setSelectedClub(data.clubs[0]?.id || ""); setForgot(false); setNotice("Password updated. You're signed in.");
+          }} /> : <>
+          <form className="create-form" onSubmit={handleSubmit}>
+            {mode === "register" && <><label htmlFor="name">Your name</label><input id="name" value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Full name" minLength={2} maxLength={80} autoComplete="name" required /></>}
+            <label htmlFor="email">Email address</label><input id="email" type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="you@example.com" autoComplete="email" required />
+            <label htmlFor="password">Password</label><input id="password" type="password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder={mode === "register" ? "At least 10 characters" : "Your password"} minLength={mode === "register" ? 10 : undefined} maxLength={128} autoComplete={mode === "register" ? "new-password" : "current-password"} required />
+            {error && <p className="error" role="alert">{error}</p>}
+            <button className="primary-button" type="submit" disabled={saving}>{saving ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}</button>
+          </form>
+          <p className="auth-switch"><button type="button" className="text-button" onClick={() => setUseEmail(false)}>Use mobile number instead</button></p>
+          {mode === "login" && !forgot && <p className="auth-switch"><button type="button" className="text-button" onClick={() => setForgot(true)}>Forgot password?</button></p>}
+          </>}
+          <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to PaceUp?"} <button type="button" className="text-button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create an account"}</button></p>
+            {!inviteToken && <p className="panel-copy auth-switch">Joining an activity? No sign-in needed. Just tap its link in WhatsApp.</p>}
+          </section>}
+        </div>
+      </div>
+    </Page>
+  );
+
+  const club = clubs.find((item) => item.id === selectedClub);
+  const clubAdmin = ["owner", "admin"].includes(club?.role), clubOwner = isSuper || club?.role === "owner";
+  const tab = page === "members" ? "people" : page;
+  const shown = !clubAdmin && tab === "people" ? "home" : tab;
+  const brand = clubs.length > 1
+    ? <div className="brand-switch"><a className="brand" href="/" aria-label="PaceUp home"><span className="mark" aria-hidden="true">P</span></a><select className="club-switch" aria-label="Choose a club" value={selectedClub} onChange={(e) => setSelectedClub(e.target.value)}>{clubs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+    : null;
+  const alerts = (isSuper || clubs.some((item) => ["owner", "admin"].includes(item.role))) && <AlertsCard key={user.id} isSuper={isSuper} />;
+  const notes = <>
+    {inviteToken && <section className="pane"><h2>You've been invited to a PaceUp club</h2><button type="button" onClick={acceptInvite}>Accept invitation</button></section>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="success-note" role="status">{notice}</p>}
+  </>;
+  const tabs = <nav className="tabbar" aria-label="Main">
+    {[["home", "#", "Activities"], ...(clubAdmin ? [["people", "#people", "People"]] : []), ["club", "#club", "Club"]].map(([key, href, label]) => <a key={key} href={href} aria-current={shown === key ? "page" : undefined}>{label}</a>)}
+  </nav>;
+
+  if (club && shown === "home") return <ClubRides club={club} brand={brand} top={notes} tabs={tabs} below={alerts} strip={clubAdmin && <LinkStrip clubId={selectedClub} />} />;
+
+  if (club && shown === "people") return (
+    <Page className="dash" left={brand} name={club.name} art={{ people: 30, sky: "dusk", sunX: 0.3, sunXTall: 0.4 }}>
+      <div className="split">
+        <div className="hero"><h1>{page === "members" ? "Member list" : "Your people"}</h1></div>
+        <div className="stack">
+          {notes}
+          {page === "members" ? <RosterPanel clubId={selectedClub} onBack={() => { window.location.hash = "people"; }} /> : <>
+            <MostRegular club={club} />
+            <MembersCard clubId={selectedClub} onOpen={() => { window.location.hash = "members"; }} />
+            <PeoplePanel clubId={selectedClub} members={members} me={user.id} isOwner={clubOwner} onChange={() => loadClubData(selectedClub)} />
+          </>}
+        </div>
+      </div>
+      {tabs}
+    </Page>
+  );
 
   return (
-    <main className="page-shell">
-      <nav className="topbar">
-        <a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a>
-        <span className="topbar-note">COMMUNITY, IN MOTION</span>
-      </nav>
-      {!user ? (
-        <section className="auth-layout">
-          <HomePitch />
-          <section className="workspace auth-card">
-            <div className="section-heading"><div><p className="eyebrow">{inviteToken ? "YOU HAVE AN INVITATION" : mode === "register" ? "GET STARTED" : "CLUB OWNERS AND ADMINS"}</p><h2>{mode === "register" ? "Create your account" : "Sign in"}</h2></div></div>
-            {!useEmail ? <>
-              <PhoneAuth key={mode} mode={mode} inviteToken={inviteToken} onDone={(data) => {
-                if (returnToNext()) return;
-                setUser(data.user); setClubs(data.clubs); setSelectedClub(data.clubs[0]?.id || "");
-                if (inviteToken) { window.history.replaceState({}, "", "/"); setInviteToken(""); setNotice("Welcome! You've joined the club."); }
-              }} />
-              <p className="auth-switch"><button type="button" className="text-button" onClick={() => { setUseEmail(true); setError(""); }}>Use email and password instead</button></p>
-            </> : mode === "login" && forgot ? <ForgotPassword onBack={() => setForgot(false)} onDone={(data) => {
-              if (returnToNext()) return;
-              setUser(data.user); setClubs(data.clubs); setSelectedClub(data.clubs[0]?.id || ""); setForgot(false); setNotice("Password updated. You're signed in.");
-            }} /> : <>
-            <form className="create-form" onSubmit={handleSubmit}>
-              {mode === "register" && <><label htmlFor="name">Your name</label><input id="name" value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Full name" minLength={2} maxLength={80} autoComplete="name" required /></>}
-              <label htmlFor="email">Email address</label><input id="email" type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="you@example.com" autoComplete="email" required />
-              <label htmlFor="password">Password</label><input id="password" type="password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder={mode === "register" ? "At least 10 characters" : "Your password"} minLength={mode === "register" ? 10 : undefined} maxLength={128} autoComplete={mode === "register" ? "new-password" : "current-password"} required />
-              {error && <p className="error" role="alert">{error}</p>}
-              <button className="primary-button" type="submit" disabled={saving}>{saving ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}</button>
-            </form>
-            <p className="auth-switch"><button type="button" className="text-button" onClick={() => setUseEmail(false)}>Use mobile number instead</button></p>
-            {mode === "login" && !forgot && <p className="auth-switch"><button type="button" className="text-button" onClick={() => setForgot(true)}>Forgot password?</button></p>}
-            </>}
-            <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to PaceUp?"} <button type="button" className="text-button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create an account"}</button></p>
-            {!inviteToken && <p className="athlete-note">Joining an activity? No sign-in needed. Just tap its link in WhatsApp.</p>}
-            <p className="endorse-line">PaceUp by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</p>
+    <Page className="dash" left={brand} name={club?.name} art={{ people: 20, sky: "night", sunX: 0.3, sunXTall: 0.36 }}>
+      <div className="split">
+        <div className="hero"><h1>{club ? club.name : `Welcome, ${user.name.split(" ")[0]}`}</h1></div>
+        <div className="stack">
+          {notes}
+          {/* No club yet: offer to bring one (signup at /start skips name and number when signed in). */}
+          {!club && <section className="glass"><p>You're not in a club yet.</p><a className="button-link primary-button" href="/start">Bring your club to PaceUp</a><p className="panel-copy">Joining one? Ask its admin for the invite link.</p></section>}
+          {clubAdmin && <WhatsAppPanel clubId={selectedClub} />}
+          {!user.phone && <AddPhone onAdded={(u) => setUser(u)} />}
+          {clubAdmin && editingName && clubOwner && <form className="pane inline-form" onSubmit={saveClub}><div className="field-grow"><label htmlFor="club-name">Club name</label><input id="club-name" value={clubName} onChange={(e) => setClubName(e.target.value)} maxLength={80} minLength={2} required autoFocus /></div><div className="pair"><button type="submit">Save</button><button type="button" className="secondary-button" onClick={() => { setClubName(club.name); setEditingName(false); setError(""); }}>Cancel</button></div></form>}
+          {alerts}
+          <section className="pane settings">
+            {clubAdmin && clubOwner && !editingName && <button type="button" onClick={() => { setNotice(""); setEditingName(true); }}><span>Club name</span><small>Edit</small></button>}
+            {isSuper && <a href="/superadmin"><span>PaceUp Admin</span><small>Open</small></a>}
+            <button type="button" onClick={logout}><span>Sign out</span><small>{user.phone ? phoneText(user.phone) : user.email}</small></button>
           </section>
-        </section>
-      ) : (
-        <section className="dashboard">
-          <div className="dashboard-head">
-            <div><p className="eyebrow">YOUR PACEUP</p><h2>Welcome, {user.name.split(" ")[0]}</h2><p className="hero-copy">{user.phone ? phoneText(user.phone) : user.email}</p>{!user.phone && <AddPhone onAdded={(u) => setUser(u)} />}</div>
-            <div className="head-actions">{isSuper && <a className="secondary-button" href="/superadmin">PaceUp Admin</a>}<button type="button" className="secondary-button" onClick={logout}>Sign out</button></div>
-          </div>
-          {(isSuper || clubs.some((club) => ["owner", "admin"].includes(club.role))) && <AlertsCard key={user.id} isSuper={isSuper} />}
-          {inviteToken && <section className="workspace invite-accept"><h3>You've been invited to a PaceUp club</h3><p>Accept the invitation using the account signed in above.</p><button onClick={acceptInvite}>Accept invitation</button></section>}
-          <section className="workspace">
-            <div className="section-heading"><div><p className="eyebrow">CLUB ADMINISTRATION</p><h2>Your clubs</h2></div><span className="count">{clubs.length} {clubs.length === 1 ? "CLUB" : "CLUBS"}</span></div>
-            {clubs.length > 1 && <label className="field-label" htmlFor="club-select">Choose a club</label>}
-            {clubs.length > 1 && <select id="club-select" value={selectedClub} onChange={(e) => setSelectedClub(e.target.value)}>{clubs.map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}</select>}
-            {/* No club yet: offer to bring one (signup at /start skips name and number when signed in). */}
-            {clubs.length === 0 && <div className="no-club"><p className="panel-copy">You're not in a club yet.</p><a className="button-link" href="/start">Bring your club to PaceUp</a><p className="panel-copy">Joining one? Ask its admin for the invite link.</p></div>}
-            {clubs.length > 0 && !["owner", "admin"].includes(clubs.find((club) => club.id === selectedClub)?.role) && <p className="panel-copy">You are a member of this club. Club administration is available to its admins.</p>}
-            {clubs.length > 0 && ["owner", "admin"].includes(clubs.find((club) => club.id === selectedClub)?.role) && <>
-              {editingName && (isSuper || clubs.find((club) => club.id === selectedClub)?.role === "owner")
-                ? <form className="inline-form" onSubmit={saveClub}><div className="field-grow"><label htmlFor="club-name">Club name</label><input id="club-name" value={clubName} onChange={(e) => setClubName(e.target.value)} maxLength={80} minLength={2} required autoFocus /></div><button type="submit">Save</button><button type="button" className="secondary-button" onClick={() => { setClubName(clubs.find((club) => club.id === selectedClub)?.name || ""); setEditingName(false); setError(""); }}>Cancel</button></form>
-                : <div className="inline-form club-name-view"><div className="field-grow"><span className="field-label">Club name</span><strong className="club-name-text">{clubs.find((club) => club.id === selectedClub)?.name}</strong></div>{(isSuper || clubs.find((club) => club.id === selectedClub)?.role === "owner") && <button type="button" className="secondary-button" onClick={() => { setNotice(""); setEditingName(true); }}>Edit name</button>}</div>}
-              {page === "members" && <RosterPanel clubId={selectedClub} onBack={() => openPage("home")} />}
-            </>}
-          </section>
-          {error && <p className="error" role="alert">{error}</p>}
-          {notice && <p className="success-note" role="status">{notice}</p>}
-          {/* Activities (Create activity + Most regular) come first: that's what admins open PaceUp for. Club admin tools follow. */}
-          {page !== "members" && ["owner", "admin"].includes(clubs.find((club) => club.id === selectedClub)?.role) && <LinkStrip clubId={selectedClub} />}
-          {page !== "members" && clubs.find((club) => club.id === selectedClub) && <ClubRides club={clubs.find((club) => club.id === selectedClub)} />}
-          {page !== "members" && ["owner", "admin"].includes(clubs.find((club) => club.id === selectedClub)?.role) && (
-            <section className="workspace club-tools">
-              <div className="admin-grid">
-                <PeoplePanel clubId={selectedClub} members={members} me={user.id} isOwner={isSuper || clubs.find((club) => club.id === selectedClub)?.role === "owner"} onChange={() => loadClubData(selectedClub)} />
-              </div>
-              <MembersCard clubId={selectedClub} onOpen={() => openPage("members")} />
-              <WhatsAppPanel clubId={selectedClub} />
-            </section>
-          )}
-        </section>
-      )}
-      <footer><span>PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></span><span>Built for every kind of active community.</span></footer>
-    </main>
+        </div>
+      </div>
+      {club && tabs}
+    </Page>
   );
 }

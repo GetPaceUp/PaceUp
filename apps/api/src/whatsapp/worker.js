@@ -20,7 +20,8 @@ import { queueMediaPrompts } from "../media-prompts.js";
 import { queueGuideNudges } from "../guide.js";
 import { regularsText } from "../regulars.js";
 import { ridePublishedText, riderListText, rideUpdatedText, rideCancelledText, testText, mediaText, shortName, fitCaption } from "./messages.js";
-import { fetchPoster } from "../posters.js";
+import { fetchPoster, fetchPicture } from "../posters.js";
+import { recapText } from "../recap.js";
 
 const iso = (ms) => new Date(ms).toISOString();
 const GROUPS_REFRESH_MS = 2 * 60 * 1000;
@@ -236,6 +237,12 @@ export class WhatsAppWorker {
       const club = db.prepare("SELECT name FROM clubs WHERE id = ?").get(item.club_id);
       return { text: testText(club?.name || "Your club") };
     }
+    if (item.kind === "regulars" && item.ride_id) {
+      // A shout-out about one activity: its recap, with the picture the admin's phone made.
+      const ride = db.prepare("SELECT * FROM rides WHERE id = ?").get(item.ride_id);
+      if (ride?.status !== "published") return { skip: "activity is gone" };
+      return { text: recapText(ride), payload: item.payload, picture: JSON.parse(item.payload).poster_id };
+    }
     if (item.kind === "regulars") return { text: regularsText(item.club_id, JSON.parse(item.payload).month), payload: item.payload };
     const ride = db.prepare(`SELECT r.*, u.name AS organiser_name, c.name AS club_name FROM rides r LEFT JOIN users u ON u.id = r.organiser_id LEFT JOIN clubs c ON c.id = r.club_id WHERE r.id = ?`).get(item.ride_id);
     if (!ride) return { skip: "ride deleted" };
@@ -303,6 +310,7 @@ export class WhatsAppWorker {
         // can't be fetched, the post goes out as plain text rather than not at all.
         let image = null;
         if (built.ride?.poster_id) { try { image = await fetchPoster(built.ride); } catch (error) { this.log.warn?.(`[whatsapp] poster skipped: ${error.message}`); } }
+        if (built.picture) { try { image = await fetchPicture(item.club_id, built.picture); } catch (error) { this.log.warn?.(`[whatsapp] recap picture skipped: ${error.message}`); } }
         if (image) await entry.session.sendImage(target, image, fitCaption(built.text));
         else await entry.session.sendText(target, built.text);
         db.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, attempts = attempts + 1, payload = ?, last_error = NULL WHERE id = ?").run(iso(Date.now()), built.payload ?? null, item.id);

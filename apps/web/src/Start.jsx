@@ -1,3 +1,4 @@
+import { Page, Endorse } from "./Shell.jsx";
 import { useEffect, useState } from "react";
 
 /** A new club's owner opens the one-time link the PaceUp team shared, confirms the last 4 digits and is signed in. */
@@ -28,16 +29,13 @@ export function StartPage({ token }) {
   }
 
   return (
-    <main className="page-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">WELCOME</span></nav>
+    <Page footer={false} art={{ people: 24, sunX: 0.7 }}>
       <section className="start-page">
         {state === "loading" && <p className="empty-state">Checking your link…</p>}
-        {state === "invalid" && <section className="workspace auth-card"><h2>Link not valid</h2><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to sign in</a></section>}
+        {state === "invalid" && <section className="glass"><h1>Link not valid</h1><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to sign in</a></section>}
         {state === "ready" && <>
-          <p className="eyebrow">WELCOME TO PACEUP</p>
-          <h1 className="start-title">Hi {info.first_name}, you own {info.club_name} on PaceUp</h1>
-          <p className="hero-copy">Two steps and your club is live: confirm it's you, then link the club's WhatsApp number.</p>
-          <section className="workspace start-step">
+          <div className="hero"><h1>Hi {info.first_name}, welcome to PaceUp</h1><p className="lead">You own {info.club_name}. Two steps and your club is live.</p></div>
+          <section className="glass start-step">
             <div className="step-head"><span className="step-num">1</span><b>Confirm it's you</b></div>
             <form className="stack-form" onSubmit={submit}>
               <label htmlFor="last4">Last 4 digits of your mobile ({info.phone})</label>
@@ -47,13 +45,13 @@ export function StartPage({ token }) {
               <p className="panel-copy">No password, no code. You stay signed in on this device for 90 days.</p>
             </form>
           </section>
-          <section className="workspace start-step step-next">
+          <section className="pane start-step">
             <div className="step-head"><span className="step-num off">2</span><b>Link the club's WhatsApp number</b></div>
             <p className="panel-copy">PaceUp posts new activities and who's going to your groups, and sends your members their sign-in codes, from this number.</p>
           </section>
         </>}
       </section>
-    </main>
+    </Page>
   );
 }
 
@@ -62,7 +60,7 @@ const call = (url, body) => fetch(url, { method: body ? "POST" : "GET", credenti
   .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || "Something went wrong."), { status: r.status, data: d }); return d; });
 
 function Picked({ club, onChange }) {
-  return <div className="su-picked"><span className="su-av">{club.name[0]?.toUpperCase()}</span><span><b>{club.name}</b><small>{[club.city, club.activity_type || club.activity].filter(Boolean).join(" · ")}</small></span><button type="button" className="text-button" onClick={onChange}>Change</button></div>;
+  return <div className="su-picked"><span className="su-av">{club.name[0]?.toUpperCase()}</span><span><b>{club.name}</b><small>{[club.city, club.activity_type || club.activity].filter(Boolean).join(", ")}</small></span><button type="button" className="text-button" onClick={onChange}>Change</button></div>;
 }
 
 /** getpaceup.com/start: a club sets itself up. Find it, say who you are, then link the club's WhatsApp number. */
@@ -148,19 +146,17 @@ export function SignupPage() {
   const step = club || adding ? 1 : 0;
 
   return (
-    <main className="page-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">SET UP</span></nav>
+    <Page footer={false} art={{ people: 24, sunX: 0.7 }}>
       <section className="start-page su-page">
         {step === 0 && <>
-          <span className="su-free">Absolutely free, for life</span>
-          <h1 className="start-title">Hi! Let's get your club on PaceUp 👋</h1>
-          <section className="workspace su-card">
+          <div className="hero"><h1>Let's get your club moving</h1><p className="lead">Absolutely free. For life.</p></div>
+          <section className="glass su-card">
             <label htmlFor="su-q">What's your club called?</label>
             <input id="su-q" role="combobox" aria-expanded={sug.length > 0} aria-controls="su-sug" aria-autocomplete="list" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keys} placeholder="Start typing…" autoFocus />
             {sug.length > 0 && <ul id="su-sug" role="listbox" className="su-sug">
               {sug.map((c, i) => <li key={c.club_id || c.directory_id} role="option" aria-selected={i === active} className={i === active ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); pick(c); }}>
-                <span><b>{c.name}</b><small>{[c.city, c.activity_type || c.activity].filter(Boolean).join(" · ")}</small></span>
-                {c.on_paceup && <span className="su-tag">{c.pending ? "BEING SET UP" : "ON PACEUP"}</span>}
+                <span><b>{c.name}</b><small>{[c.city, c.activity_type || c.activity].filter(Boolean).join(", ")}</small></span>
+                {c.on_paceup && <span className="su-tag">{c.pending ? "Being set up" : "On PaceUp"}</span>}
               </li>)}
             </ul>}
             <button type="button" className="text-button su-add" onClick={() => { setAdding(true); setError(""); }}>{q.trim().length >= 2 && !sug.length ? `Not here? Add "${q.trim()}"` : "Not here? Add it"}</button>
@@ -168,9 +164,9 @@ export function SignupPage() {
         </>}
 
         {step === 1 && club && !club.on_paceup && <>
+          <div className="hero"><h1>Nice! And you are?</h1></div>
           <Picked club={club} onChange={reset} />
-          <h1 className="start-title su-small">Nice! And you are?</h1>
-          <form className="workspace su-card" onSubmit={submit}>
+          <form className="glass su-card" onSubmit={submit}>
             {!club.city && <><label htmlFor="su-city">City</label><input id="su-city" value={nc.city} onChange={(e) => setNc({ ...nc, city: e.target.value })} maxLength={80} required /></>}
             {!club.activity && activityFields}
             {whoFields}
@@ -180,8 +176,8 @@ export function SignupPage() {
         </>}
 
         {step === 1 && adding && <>
-          <h1 className="start-title su-small">Add your club</h1>
-          <form className="workspace su-card" onSubmit={submit}>
+          <h1>Add your club</h1>
+          <form className="glass su-card" onSubmit={submit}>
             <label htmlFor="su-cn">Club name</label>
             <input id="su-cn" value={q} onChange={(e) => setQ(e.target.value)} minLength={2} maxLength={80} required />
             <label htmlFor="su-city">City</label>
@@ -196,20 +192,20 @@ export function SignupPage() {
 
         {step === 1 && club?.on_paceup && <>
           <Picked club={club} onChange={reset} />
-          {!asked && !club.pending && <><h1 className="start-title su-small">Good news, they're already here 🙌</h1><p className="hero-copy">Want to help run it? We'll ask the owner.</p></>}
+          {!asked && !club.pending && <><h1>Good news, they're already here 🙌</h1><p className="lead">Want to help run it? We'll ask the owner.</p></>}
           {asked
-            ? <section className="workspace su-card"><b className="su-h">Done! 👍</b><p className="panel-copy">We've asked the owner.</p></section>
+            ? <section className="glass su-card"><b className="su-h">Done! 👍</b><p className="panel-copy">We've asked the owner.</p></section>
             : club.pending
-              ? <section className="workspace su-card"><b className="su-h">{club.name} is being set up</b><p className="panel-copy">Someone else is on it.</p></section>
-              : <form className="workspace su-card" onSubmit={askAccess}>
+              ? <section className="glass su-card"><b className="su-h">{club.name} is being set up</b><p className="panel-copy">Someone else is on it.</p></section>
+              : <form className="glass su-card" onSubmit={askAccess}>
                   {whoFields}
                   {error && <p className="error" role="alert">{error}</p>}
                   <button className="primary-button" type="submit" disabled={saving}>{saving ? "Sending…" : "Ask to join as admin"}</button>
                 </form>}
         </>}
 
-        <p className="su-foot">{step === 0 && <>{me ? <>Signed in as {me.name}</> : <>Already on PaceUp? {signInLink}</>}<br /><br /></>}PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></p>
+        <p className="su-foot">{step === 0 && <>{me ? <>Signed in as {me.name}</> : <>Already on PaceUp? {signInLink}</>}<br /></>}<Endorse /></p>
       </section>
-    </main>
+    </Page>
   );
 }

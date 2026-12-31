@@ -1,3 +1,4 @@
+import { Page } from "./Shell.jsx";
 import { useEffect, useState } from "react";
 
 export function ResetPage({ token }) {
@@ -29,15 +30,13 @@ export function ResetPage({ token }) {
   }
 
   return (
-    <main className="page-shell">
-      <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">RESET PASSWORD</span></nav>
-      <section className="workspace auth-card reset-card">
+    <Page>
+      <section className="glass start-page">
         {state === "loading" && <p className="empty-state">Checking your link…</p>}
-        {state === "invalid" && <><h2>Link not valid</h2><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to sign in</a></>}
-        {state === "done" && <><h2>Password updated</h2><p className="success-note">You're signed in. Taking you to PaceUp…</p></>}
+        {state === "invalid" && <><h1>Link not valid</h1><p className="panel-copy">{error}</p><a className="button-link secondary-button" href="/">Go to sign in</a></>}
+        {state === "done" && <><h1>Password updated</h1><p className="success-note">You're signed in. Taking you to PaceUp…</p></>}
         {state === "ready" && <>
-          <p className="eyebrow">HI {info.name.split(" ")[0].toUpperCase()}</p>
-          <h2>Choose a new password</h2>
+          <h1>Hi {info.name.split(" ")[0]}, choose a new password</h1>
           <p className="panel-copy">For {info.email}. This link works once. Other devices will be signed out.</p>
           <form className="create-form" onSubmit={submit}>
             <label htmlFor="new-password">New password</label>
@@ -49,7 +48,7 @@ export function ResetPage({ token }) {
           </form>
         </>}
       </section>
-    </main>
+    </Page>
   );
 }
 
