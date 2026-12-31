@@ -78,7 +78,7 @@ function Signups({ onChange }) {
     {!rows.length && <p className="empty-state">No sign-ups yet. Share getpaceup.com/start with clubs.</p>}
     {rows.map((r) => r.kind === "club"
       ? <div className="signup-row" key={r.id}><span className="su-av" style={r.signup_status === "pending" ? { background: "#c9cfc7" } : undefined}>{r.name[0]}</span>
-          <span><b>{r.name}</b>{[r.city, r.activity].filter(Boolean).map((x) => ` · ${x}`).join("")}{!r.in_directory && <> <span className="su-tag" style={{ background: "#f2f4f0", color: "#7a867e" }}>NEW, NOT IN DIRECTORY</span></>}
+          <span><b>{r.name}</b>{[r.city, r.activity].filter(Boolean).map((x) => ` · ${x}`).join("")}{!r.in_directory && <> <span className="su-tag">NEW, NOT IN DIRECTORY</span></>}
             <small>{r.owner_name} · {phoneText(r.owner_phone)} · {when(r.signup_at)}{r.wa_phone && r.wa_phone !== r.owner_phone ? ` · linked ${phoneText(r.wa_phone)}` : ""}</small></span>
           <span className="act">
             {r.signup_status === "pending"
