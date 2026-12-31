@@ -87,7 +87,7 @@ export function PartnerPage({ code }) {
     <main className="page-shell ride-shell">
       <nav className="topbar"><a className="wordmark" href="/" aria-label="PaceUp home"><span className="mark">P</span> paceup</a><span className="topbar-note">{share?.host.toUpperCase() || ""}</span></nav>
       <section className="workspace ride-card partner-page">{body}</section>
-      <footer><span>PACEUP <em className="endorse">by Nobrand Global®</em></span><span>Built for every kind of active community.</span></footer>
+      <footer><span>PACEUP <em className="endorse">by <a href="https://nobrand.in" target="_blank" rel="noopener noreferrer">Nobrand Global</a>®</em></span><span>Built for every kind of active community.</span></footer>
     </main>
   );
 }
