@@ -794,6 +794,14 @@ function CalendarLink({ ride, point }) {
   return <a className="button-link secondary-button" href={href} {...(apple ? {} : { target: "_blank", rel: "noopener noreferrer" })}>Add to calendar</a>;
 }
 
+/** True when the site has been updated since this page was opened. */
+async function newerBuild() {
+  const html = await (await fetch("/", { cache: "no-store" })).text();
+  const latest = html.match(/assets\/index-[^"']+\.js/)?.[0];
+  const mine = [...document.scripts].map((el) => el.src).find((src) => /\/assets\/index-/.test(src));
+  return Boolean(latest && mine && !mine.endsWith(latest));
+}
+
 /** The join choices to show: what this person already picked, or a sensible start (the start place, or only the meet-up once the start has closed). */
 function whereFrom(ride, current) {
   const m = ride.my_rsvp;
@@ -824,7 +832,12 @@ export function RidePage({ code }) {
   useEffect(() => { load(); }, [code]);
   // Keep the list fresh while the page is open.
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible" && !picking && !editing) load(); }, 20000);
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible" || picking || editing) return;
+      load();
+      // A page left open through an update picks up the new version by itself.
+      newerBuild().then((newer) => { if (newer) window.location.reload(); }).catch(() => {});
+    }, 20000);
     return () => clearInterval(t);
   }, [code, picking, editing]);
 
@@ -900,6 +913,8 @@ export function RidePage({ code }) {
                     onChange={(n) => { setWhere((w) => ({ ...w, joinPoint: n })); if (mine && !picking) rsvp({ status: "going", join_point: n, point_only: true }); }} />}
               {mine ? <>
                 <p className="you-in" role="status"><Tick />{flash || `You're in, ${firstName(ride.my_rsvp.name)}!`}</p>
+                {ride.meet?.open && !picking && !(where.atMeet || where.joinPoint === 0) &&
+                  <button type="button" className="secondary-button" disabled={busy} onClick={() => { const next = { ...where, atMeet: true }; setWhere(next); rsvp({ status: "going", ...rsvpExtra(ride, next), point_only: true }); }}>+ Add family or friends to {ride.meet.point}</button>}
                 {picking
                   ? <JoinBox code={code} clubName={ride.club.name} extra={rsvpExtra(ride, where)} onJoined={joined} onClose={() => setPicking(false)} />
                   : <>
