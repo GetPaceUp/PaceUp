@@ -1083,6 +1083,23 @@ export const migrations = [
         );
       `);
     }
+  },
+  {
+    id: 49,
+    name: "meet_us_there",
+    up(db) {
+      // An optional place where family and friends meet the group (the destination, a breakfast stop).
+      // Each RSVP can add people coming with them (guests, a count) and can be "straight there" (riding = 0):
+      // those people are not on the going list and are left out of no-show and regulars.
+      db.exec(`
+        ALTER TABLE rides ADD COLUMN meet_point TEXT;
+        ALTER TABLE rides ADD COLUMN meet_at TEXT;
+        ALTER TABLE rides ADD COLUMN meet_map_url TEXT;
+        ALTER TABLE ride_rsvps ADD COLUMN riding INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE ride_rsvps ADD COLUMN at_meet INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE ride_rsvps ADD COLUMN guests INTEGER NOT NULL DEFAULT 0;
+      `);
+    }
   }
 ];
 export function pendingMigrations(db) {

@@ -35,7 +35,7 @@ export function regulars(clubId, month, now = Date.now()) {
   const stmt = db.prepare(`
     SELECT COALESCE(rs.user_id, rs.roster_id) AS who, COALESCE(u.name, ro.name, rs.participant_name) AS name
     FROM ride_rsvps rs LEFT JOIN users u ON u.id = rs.user_id LEFT JOIN club_roster ro ON ro.id = rs.roster_id
-    WHERE rs.ride_id = ? AND rs.status = 'going' AND rs.no_show = 0 AND COALESCE(rs.user_id, rs.roster_id) IS NOT NULL
+    WHERE rs.ride_id = ? AND rs.status = 'going' AND rs.riding = 1 AND rs.no_show = 0 AND COALESCE(rs.user_id, rs.roster_id) IS NOT NULL
   `);
   for (const ride of rides) {
     for (const p of stmt.all(ride.id)) {

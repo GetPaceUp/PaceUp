@@ -183,12 +183,12 @@ export function GroupPicker({ groups, value, onChange, locked, clubName }) {
   );
 }
 
-const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_groups: [], poster_id: "" };
+const emptyForm = { title: "", category: "", date: "", time: "", meeting_point: "", map_url: "", mid_point: "", mid_time: "", mid_map: "", meet_point: "", meet_time: "", meet_map: "", dest_map: "", distance_km: "", pace: "", bike_type: "mtb_hybrid", ride_style: "", variant: "", capacity: "", notes: "", wa_groups: [], poster_id: "" };
 const minutesBetween = (a, b) => { const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number); return (bh * 60 + bm) - (ah * 60 + am); };
 const addMinutes = (time, min) => { const t = time.split(":").map(Number); const total = t[0] * 60 + t[1] + min; return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`; };
 const formFrom = (r) => ({
   title: r.title, category: r.category || "other", date: localDate(r.starts_at), time: localTime(r.starts_at), meeting_point: r.meeting_point,
-  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_groups: (r.wa_groups || []).map((g) => ({ jid: g.jid, label: g.label || null })), poster_id: r.poster_id || ""
+  map_url: r.map_url || "", mid_point: r.meeting_point_2 || "", mid_time: r.meeting_at_2 ? localTime(r.meeting_at_2) : "", mid_map: r.map_url_2 || "", meet_point: r.meet?.point || "", meet_time: r.meet ? localTime(r.meet.at) : "", meet_map: r.meet?.map_url || "", dest_map: r.destination_map_url || "", distance_km: r.distance_km ?? "", pace: r.pace || "", bike_type: r.bike_type || "mtb_hybrid", ride_style: r.ride_style || "", variant: r.variant || "", capacity: r.capacity ?? "", notes: r.notes || "", wa_groups: (r.wa_groups || []).map((g) => ({ jid: g.jid, label: g.label || null })), poster_id: r.poster_id || ""
 });
 
 // ⓘ hints: one line per field and button. Tap ⓘ to open or close one.
@@ -200,6 +200,7 @@ const HINTS = {
   meet: "The place name everyone knows.",
   map: "Paste a Google Maps link so nobody gets lost.",
   midway: "For people who join on the way: a second place and time.",
+  meetus: "For family and friends who come straight there. They add their own count.",
   distance: "Total distance in km.",
   pace: "How fast you'll go. Helps people pick the right one.",
   bike: "Which bikes suit this route.",
@@ -230,6 +231,8 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
   useEffect(() => { onPreview?.(form); }, [form.title, form.time, form.category]); // eslint-disable-line react-hooks/exhaustive-deps
   // The optional midway meeting point, for people who join on the way.
   const [showMid, setShowMid] = useState(Boolean(ride?.meeting_point_2));
+  // The optional "meet us there" place, for family and friends who come straight to the destination.
+  const [showMeet, setShowMeet] = useState(Boolean(ride?.meet));
   // The optional poster: shrunk on the phone to a small JPEG, then sent straight to storage.
   const [poster, setPoster] = useState({ url: ride?.poster_url || "", busy: false, error: "" });
   const posterInput = useRef(null);
@@ -298,6 +301,7 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
     catch (err) { setError(err.message); }
   }
   const mid = showMid && form.mid_point.trim();
+  const meetUs = showMeet && form.meet_point.trim();
   const cycling = form.category === "cycling";
   const variant = VARIANTS[form.category];
   const bike = { bike_type: cycling ? form.bike_type || null : null, ride_style: cycling ? form.ride_style || null : null, variant: variant ? form.variant || null : null };
@@ -318,6 +322,8 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
     if (status === "published" && startsAt.getTime() < Date.now() && (!ride || new Date(ride.starts_at).getTime() !== startsAt.getTime())) { setError("That date has already passed. Pick today or a later date."); return; }
     if (mid && !form.mid_time) { setError("Add a time for the midway point."); return; }
     if (mid && minutesBetween(form.time, form.mid_time) < 0) { setError("The midway time should be after the start time."); return; }
+    if (meetUs && !form.meet_time) { setError("Add a time for the place to meet."); return; }
+    if (meetUs && minutesBetween(form.time, form.meet_time) < 0) { setError("The meet-up time should be after the start time."); return; }
     if (status === "published" && groupChoices && !form.wa_groups.length) { setError("Tick at least one group."); return; }
     if (saveTemplate && templateName.trim().length < 2) { setError("Give the template a name, e.g. Pandala."); return; }
     setSaving(true);
@@ -327,6 +333,7 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
         title: form.title, category: form.category, starts_at: startsAt.toISOString(), meeting_point: form.meeting_point,
         map_url: form.map_url || null, pace: form.pace || null, ...bike, notes: form.notes || null,
         meeting_point_2: mid ? form.mid_point.trim() : null, meeting_at_2: mid ? new Date(`${form.date}T${form.mid_time}`).toISOString() : null, map_url_2: mid ? form.mid_map || null : null,
+        meet_point: meetUs ? form.meet_point.trim() : null, meet_at: meetUs ? new Date(`${form.date}T${form.meet_time}`).toISOString() : null, meet_map_url: meetUs ? form.meet_map || null : null,
         destination_map_url: form.dest_map || null,
         poster_id: form.poster_id || null,
         distance_km: form.distance_km !== "" ? Number(form.distance_km) : null,
@@ -391,6 +398,19 @@ export function ActivityForm({ clubId, clubName = "", ride = null, defaultCatego
             <p className="panel-copy">For people who join on the way. <button type="button" className="text-button" onClick={() => { setShowMid(false); setForm((f) => ({ ...f, mid_point: "", mid_time: "", mid_map: "" })); }}>Remove</button></p>
           </div>
         : <><div className="add-midway-row"><button type="button" className="text-button add-midway" data-hint="midway" onClick={() => setShowMid(true)}>+ Add a midway meeting point</button><Info id="midway" hint={hint} setHint={setHint} /></div><HintText id="midway" hint={hint} /></>}
+      {showMeet
+        ? <div className="midway-box">
+            <label htmlFor="a-meet-us">Meet us there <span className="optional">(optional)</span> <Info id="meetus" hint={hint} setHint={setHint} /></label>
+            <HintText id="meetus" hint={hint} />
+            <div className="mid-row" data-hint="meetus">
+              <input id="a-meet-us" value={form.meet_point} onChange={set("meet_point")} placeholder="e.g. Bikers Barn" maxLength={200} />
+              <input aria-label="Meet-up time" type="time" value={form.meet_time} onChange={set("meet_time")} />
+            </div>
+            <input aria-label="Meet-up map link" type="url" value={form.meet_map} onChange={set("meet_map")} placeholder="Google Maps link (optional)" maxLength={500} pattern="https://.*" />
+            <p className="panel-copy">For family and friends. <button type="button" className="text-button" onClick={() => { setShowMeet(false); setForm((f) => ({ ...f, meet_point: "", meet_time: "", meet_map: "" })); }}>Remove</button></p>
+          </div>
+        : <div className="add-midway-row"><button type="button" className="text-button add-midway" data-hint="meetus" onClick={() => setShowMeet(true)}>+ Add a place for family and friends</button><Info id="meetus" hint={hint} setHint={setHint} /></div>}
+      {!showMeet && <HintText id="meetus" hint={hint} />}
       <div className="two-col">
         <div><label htmlFor="a-km">Distance (km)</label><input id="a-km" data-hint="distance" type="number" min="0" max="1000" step="0.1" inputMode="decimal" placeholder={DISTANCE_EXAMPLE[form.category] || "e.g. 5"} value={form.distance_km} onChange={set("distance_km")} /></div>
         <div><label htmlFor="a-pace">Pace</label><input id="a-pace" data-hint="pace" value={form.pace} onChange={set("pace")} placeholder={PACE_EXAMPLE[form.category] || "e.g. Easy"} maxLength={60} /></div>
@@ -579,14 +599,14 @@ const firstName = (name) => String(name || "").split(" ")[0];
  * Members only: type your WhatsApp number once and the club knows you. Someone who isn't
  * in the club gets a friendly no and can ask to join; the Lead hears about it on WhatsApp.
  */
-function JoinBox({ code, clubName, joinPoint, onJoined, onClose }) {
+function JoinBox({ code, clubName, extra, onJoined, onClose }) {
   const [stage, setStage] = useState("number"); // number | name | refused | asked
   const [phone, setPhone] = useState("+91 ");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const join = async (extra = {}) => {
-    const data = await api(`/api/r/${code}/rsvp`, { method: "PUT", body: JSON.stringify({ status: "going", phone, ...(joinPoint ? { join_point: joinPoint } : {}), ...extra }) });
+  const join = async (more = {}) => {
+    const data = await api(`/api/r/${code}/rsvp`, { method: "PUT", body: JSON.stringify({ status: "going", phone, ...extra, ...more }) });
     onJoined(data.ride);
   };
   async function submit(event) {
@@ -648,8 +668,63 @@ function JoinPoint({ ride, value, onChange, disabled }) {
   );
 }
 
+/** The bits of an RSVP that depend on the "meet us there" place: where you join (0 = straight there), and who comes with you. */
+function rsvpExtra(ride, { joinPoint, atMeet, guests }) {
+  const extra = {};
+  if (ride.meeting_point_2 && joinPoint) extra.join_point = joinPoint;
+  if (ride.meet) { extra.riding = joinPoint !== 0; extra.at_meet = atMeet || joinPoint === 0; extra.guests = atMeet || joinPoint === 0 ? guests : 0; }
+  return extra;
+}
+
+/** Where will you be? Tick the start (or midway) and/or the meet-up place. Family and friends are counted once the meet-up place is ticked. */
+function WherePick({ ride, value, disabled, onChange }) {
+  const { joinPoint, atMeet, guests } = value;
+  const starts = ride.riding_open && !(ride.is_full && !ride.my_rsvp) ? [1, ...(ride.meeting_point_2 ? [2] : [])] : [];
+  const meetOn = atMeet || joinPoint === 0;
+  const setStart = (n) => onChange({ ...value, joinPoint: joinPoint === n ? 0 : n, atMeet: joinPoint === n ? true : atMeet });
+  const setMeet = () => onChange(meetOn ? { ...value, atMeet: false, guests: 0, joinPoint: joinPoint || 1 } : { ...value, atMeet: true });
+  const canUntick = (n) => joinPoint !== n || meetOn;
+  return (
+    <fieldset className="join-point where">
+      <legend className="field-label">Where will you be?</legend>
+      {starts.map((n) => (
+        <label key={n} className={joinPoint === n ? "opt on" : "opt"}>
+          <input type="checkbox" checked={joinPoint === n} disabled={disabled || !canUntick(n)} onChange={() => setStart(n)} />
+          <span className="opt-place">{joinPoint === n ? "✓ " : ""}{n === 2 ? ride.meeting_point_2 : ride.meeting_point}</span>
+          <small>{timeOnly(n === 2 ? ride.meeting_at_2 : ride.starts_at)}</small>
+        </label>
+      ))}
+      {ride.meet.open && <label className={meetOn ? "opt on" : "opt"}>
+        <input type="checkbox" checked={meetOn} disabled={disabled || (joinPoint === 0 && !starts.length)} onChange={setMeet} />
+        <span className="opt-place">{meetOn ? "✓ " : ""}{ride.meet.point}</span>
+        <small>{timeOnly(ride.meet.at)} · Family &amp; friends</small>
+      </label>}
+      {meetOn && <div className="guests">
+        <span className="field-label" id="guests-label">Family or friends coming to {ride.meet.point}?</span>
+        <div className="stepper" role="group" aria-labelledby="guests-label">
+          <button type="button" className="secondary-button" aria-label="One fewer" disabled={disabled || guests <= 0} onClick={() => onChange({ ...value, guests: guests - 1 })}>−</button>
+          <strong aria-live="polite">+{guests}</strong>
+          <button type="button" className="secondary-button" aria-label="One more" disabled={disabled || guests >= 20} onClick={() => onChange({ ...value, guests: guests + 1 })}>+</button>
+        </div>
+        <small>Just the number. No names needed.</small>
+      </div>}
+    </fieldset>
+  );
+}
+
 function Participants({ ride, busy, onRemove }) {
-  if (!ride.participants.length) return <p className="panel-copy">No one yet. Be the first!</p>;
+  const meet = ride.meet && (
+    <div className="point-group">
+      <h4>{ride.meet.point}, {timeOnly(ride.meet.at)} · {ride.meet.expected} expected</h4>
+      {ride.meet.direct.length > 0 && <><p className="panel-copy">Coming straight there</p>
+        <PeopleList ride={ride} people={ride.meet.direct.map((p, i) => [p, i + 1])} busy={busy} onRemove={onRemove} /></>}
+    </div>
+  );
+  const riders = !ride.participants.length ? <p className="panel-copy">No one yet. Be the first!</p> : <RiderGroups ride={ride} busy={busy} onRemove={onRemove} />;
+  return <>{riders}{meet}</>;
+}
+
+function RiderGroups({ ride, busy, onRemove }) {
   if (!ride.meeting_point_2) return <PeopleList ride={ride} people={ride.participants.map((p, i) => [p, i + 1])} busy={busy} onRemove={onRemove} />;
   // Grouped by where people join, numbered straight through (as in the WhatsApp post).
   const groups = [1, 2].map((n) => ride.participants.filter((p) => (p.join_point === 2 ? 2 : 1) === n));
@@ -669,7 +744,7 @@ function PeopleList({ ride, people, busy, onRemove, start = 1 }) {
       {people.map(([p, n], i) => (
         <li key={p.id || `${i}-${p.name}`} className={p.is_you ? "you" : ""}>
           <span className="num">{n}</span>
-          <span className="who">{p.name}{p.is_you && <em> (you)</em>}{ride.viewer.admin && p.kind === "guest" && <small className="tag">guest</small>}{ride.viewer.admin && (p.no_show ? <small className="tag tag-out">no-show</small> : <NoShowBadge count={p.no_shows} />)}</span>
+          <span className="who">{p.name}{p.guests > 0 && ` +${p.guests}`}{p.is_you && <em> (you)</em>}{ride.viewer.admin && p.kind === "guest" && <small className="tag">guest</small>}{ride.viewer.admin && (p.no_show ? <small className="tag tag-out">no-show</small> : <NoShowBadge count={p.no_shows} />)}</span>
           {ride.viewer.admin && onRemove && ride.joining_open && (confirm === p.id
             ? <span className="confirm-inline"><button type="button" className="small-button" disabled={busy} onClick={() => { setConfirm(null); onRemove(p); }}>Remove</button><button type="button" className="text-button" onClick={() => setConfirm(null)}>Keep</button></span>
             : <button type="button" className="text-button remove" aria-label={`Remove ${p.name}`} onClick={() => setConfirm(p.id)}>✕</button>)}
@@ -709,13 +784,22 @@ function goingNames(ride) {
 const calendarStamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
 /** Apple devices open the calendar file; everywhere else Google Calendar opens with it filled in. */
 function CalendarLink({ ride, point }) {
-  const mid = point === 2 && ride.meeting_point_2;
+  const meet = point === 3 && ride.meet;
+  const mid = !meet && point === 2 && ride.meeting_point_2;
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-  const start = new Date(mid ? ride.meeting_at_2 : ride.starts_at).getTime();
+  const start = new Date(meet ? ride.meet.at : mid ? ride.meeting_at_2 : ride.starts_at).getTime();
   const href = apple
-    ? `/api/r/${ride.code}/calendar.ics${mid ? "?point=2" : ""}`
-    : `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: ride.title, dates: `${calendarStamp(start)}/${calendarStamp(start + 2 * 3600000)}`, location: mid ? ride.meeting_point_2 : ride.meeting_point, details: `${ride.club.name}\n${rideUrl(ride.code)}` })}`;
+    ? `/api/r/${ride.code}/calendar.ics${meet ? "?point=3" : mid ? "?point=2" : ""}`
+    : `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: ride.title, dates: `${calendarStamp(start)}/${calendarStamp(start + 2 * 3600000)}`, location: meet ? ride.meet.point : mid ? ride.meeting_point_2 : ride.meeting_point, details: `${ride.club.name}\n${rideUrl(ride.code)}` })}`;
   return <a className="button-link secondary-button" href={href} {...(apple ? {} : { target: "_blank", rel: "noopener noreferrer" })}>Add to calendar</a>;
+}
+
+/** The join choices to show: what this person already picked, or a sensible start (the start place, or only the meet-up once the start has closed). */
+function whereFrom(ride, current) {
+  const m = ride.my_rsvp;
+  if (m) return { joinPoint: m.riding === false ? 0 : m.join_point || 1, atMeet: Boolean(m.at_meet), guests: m.guests || 0 };
+  if (ride.meet && (!ride.riding_open || ride.is_full)) return { joinPoint: 0, atMeet: true, guests: current.guests || 0 };
+  return { joinPoint: current.joinPoint || 1, atMeet: current.atMeet && Boolean(ride.meet), guests: current.guests || 0 };
 }
 
 export function RidePage({ code }) {
@@ -728,12 +812,13 @@ export function RidePage({ code }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [flash, setFlash] = useState("");
-  const [joinPoint, setJoinPoint] = useState(1);
+  const [where, setWhere] = useState({ joinPoint: 1, atMeet: false, guests: 0 });
+  const joinPoint = where.joinPoint;
   const [recap, setRecap] = useState(false);
   const [copied, setCopied] = useState(false);
 
   async function load() {
-    try { const r = (await api(`/api/r/${code}`)).ride; setRide(r); if (r.my_rsvp) setJoinPoint(r.my_rsvp.join_point || 1); setState("ready"); }
+    try { const r = (await api(`/api/r/${code}`)).ride; setRide(r); setWhere((w) => whereFrom(r, w)); setState("ready"); }
     catch (err) { setState(err.status === 404 ? "missing" : "error"); setError(err.message); }
   }
   useEffect(() => { load(); }, [code]);
@@ -746,12 +831,12 @@ export function RidePage({ code }) {
   async function rsvp(body) {
     setBusy(true); setError(""); setFlash("");
     try {
-      if (ride.meeting_point_2 && body.status === "going" && !body.join_point) body = { ...body, join_point: joinPoint };
+      if (body.status === "going") body = { ...rsvpExtra(ride, where), ...body };
       const { point_only, ...send } = body;
       const data = await api(`/api/r/${code}/rsvp`, { method: "PUT", body: JSON.stringify(send) });
       setRide(data.ride); setPicking(false);
       setFlash(body.status === "cancelled" ? "Done. You've been taken off the list."
-        : body.point_only ? `Got it. You'll join at ${body.join_point === 2 ? data.ride.meeting_point_2 : data.ride.meeting_point}. ✓`
+        : body.point_only ? (data.ride.meet ? "Got it. ✓" : `Got it. You'll join at ${body.join_point === 2 ? data.ride.meeting_point_2 : data.ride.meeting_point}. ✓`)
         : `Hi ${firstName(data.ride.my_rsvp?.name)} 👋 You're in!`);
     } catch (err) {
       // This phone isn't remembered (any more): ask for the number.
@@ -808,23 +893,26 @@ export function RidePage({ code }) {
             {pct !== null && <div className="meter"><i style={{ width: `${pct}%` }} /></div>}
             {error && <p className="error" role="alert">{error}</p>}
             {open && <div className="ride-actions">
-              {ride.meeting_point_2 && !(ride.is_full && !mine) && <JoinPoint ride={ride} value={joinPoint} disabled={busy}
-                onChange={(n) => { setJoinPoint(n); if (mine && !picking) rsvp({ status: "going", join_point: n, point_only: true }); }} />}
+              {ride.meet
+                ? (!(ride.is_full && !mine) || ride.meet.open) && <WherePick ride={ride} value={where} disabled={busy}
+                    onChange={(next) => { setWhere(next); if (mine && !picking) rsvp({ status: "going", ...rsvpExtra(ride, next), point_only: true }); }} />
+                : ride.meeting_point_2 && !(ride.is_full && !mine) && <JoinPoint ride={ride} value={joinPoint} disabled={busy}
+                    onChange={(n) => { setWhere((w) => ({ ...w, joinPoint: n })); if (mine && !picking) rsvp({ status: "going", join_point: n, point_only: true }); }} />}
               {mine ? <>
                 <p className="you-in" role="status"><Tick />{flash || `You're in, ${firstName(ride.my_rsvp.name)}!`}</p>
                 {picking
-                  ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
+                  ? <JoinBox code={code} clubName={ride.club.name} extra={rsvpExtra(ride, where)} onJoined={joined} onClose={() => setPicking(false)} />
                   : <>
                       <div className="pair">
-                        <CalendarLink ride={ride} point={ride.my_rsvp.join_point} />
+                        <CalendarLink ride={ride} point={ride.my_rsvp.riding === false ? 3 : ride.my_rsvp.join_point} />
                         <button type="button" className="secondary-button" disabled={busy} onClick={() => rsvp({ status: "cancelled" })}>Can't make it</button>
                       </div>
                       {!ride.viewer.member && <p className="panel-copy known-as">Joined as {ride.my_rsvp.name}. <button type="button" className="text-button" disabled={busy} onClick={() => { setPicking(true); setFlash(""); }}>Not you?</button></p>}
                     </>}
               </> : <>
                 {flash && <p className="success-note" role="status">{flash}</p>}
-                {ride.is_full ? <button type="button" className="big-button" disabled>Full</button>
-                  : picking ? <JoinBox code={code} clubName={ride.club.name} joinPoint={ride.meeting_point_2 ? joinPoint : null} onJoined={joined} onClose={() => setPicking(false)} />
+                {ride.is_full && !ride.meet?.open ? <button type="button" className="big-button" disabled>Full</button>
+                  : picking ? <JoinBox code={code} clubName={ride.club.name} extra={rsvpExtra(ride, where)} onJoined={joined} onClose={() => setPicking(false)} />
                   : <>
                       <button type="button" className="big-button glow" disabled={busy} onClick={() => { api(`/api/r/${code}/step`, { method: "POST", body: JSON.stringify({ step: "m_tapped" }) }).catch(() => {}); return memberOneTap || ride.viewer.known_as ? rsvp({ status: "going" }) : setPicking(true); }}>{busy ? "Saving…" : "I'M IN"}</button>
                       {ride.viewer.known_as && <p className="panel-copy known-as">Joining as {ride.viewer.known_as}. <button type="button" className="text-button" onClick={() => setPicking(true)}>Not you?</button></p>}
@@ -841,6 +929,7 @@ export function RidePage({ code }) {
           <dl className="pane ride-meta">
             <Fact k="Meet" map={ride.map_url}>{pointLabel(ride, 1)}</Fact>
             {ride.meeting_point_2 && <Fact k="Midway" map={ride.map_url_2}>{pointLabel(ride, 2)}</Fact>}
+            {ride.meet && <Fact k="Family & friends" map={ride.meet.map_url}>{ride.meet.point}, {timeOnly(ride.meet.at)}</Fact>}
             {ride.destination_map_url && <Fact k="Going to" map={ride.destination_map_url}>Destination</Fact>}
             {bikeText(ride) && <Fact k="Bike">{bikeText(ride)}</Fact>}
             {variantText(ride) && <Fact k={VARIANTS[ride.category].label}>{variantText(ride)}</Fact>}

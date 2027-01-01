@@ -42,9 +42,13 @@ const cyclingOnly = (ride) => {
 const PAST_AFTER_MS = 12 * 60 * 60 * 1000;
 /** People can still join or drop out until an hour after the start (latecomers, last-minute changes). */
 export const JOIN_GRACE_MS = 60 * 60 * 1000;
-export const joiningOpen = (ride, now = Date.now()) => now < new Date(ride.starts_at).getTime() + JOIN_GRACE_MS;
+/** The start and midway choices close an hour after the start. */
+export const ridingOpen = (ride, now = Date.now()) => now < new Date(ride.starts_at).getTime() + JOIN_GRACE_MS;
+/** Joining the "meet us there" place stays open until its time. */
+export const meetOpen = (ride, now = Date.now()) => Boolean(ride.meet_point && ride.meet_at) && now < new Date(ride.meet_at).getTime();
+export const joiningOpen = (ride, now = Date.now()) => ridingOpen(ride, now) || meetOpen(ride, now);
 
-const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "destination", "destination_map_url", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "variant", "wa_group_jid", "poster_id"];
+const EDITABLE = ["title", "starts_at", "meeting_point", "map_url", "meeting_point_2", "meeting_at_2", "map_url_2", "destination", "destination_map_url", "distance_km", "pace", "notes", "capacity", "category", "bike_type", "ride_style", "variant", "wa_group_jid", "poster_id", "meet_point", "meet_at", "meet_map_url"];
 
 /**
  * The optional midway meeting point (people who join on the way): a place and a time, both or neither.
@@ -55,6 +59,18 @@ function checkMidway(ride) {
   if (!ride.meeting_at_2) throw new DomainError(400, "Add a time for the midway meeting point.");
   const start = new Date(ride.starts_at).getTime(), mid = new Date(ride.meeting_at_2).getTime();
   if (!(mid >= start) || mid - start > 12 * 60 * 60 * 1000) throw new DomainError(400, "The midway time should be after the start time, on the same outing.");
+  return ride;
+}
+
+/**
+ * The optional "meet us there" place (family and friends who come straight there): a place and a time, both or neither.
+ * Its time is on or after the start and within 24 hours of it. Clearing the place clears the rest.
+ */
+function checkMeet(ride) {
+  if (!ride.meet_point) { ride.meet_point = null; ride.meet_at = null; ride.meet_map_url = null; return ride; }
+  if (!ride.meet_at) throw new DomainError(400, "Add a time for the place to meet.");
+  const start = new Date(ride.starts_at).getTime(), at = new Date(ride.meet_at).getTime();
+  if (!(at >= start) || at - start > 24 * 60 * 60 * 1000) throw new DomainError(400, "The meet-up time should be after the start time, on the same day.");
   return ride;
 }
 
@@ -112,7 +128,7 @@ function saveGroups(clubId, rideId, groups) {
 export const hashDevice = (token) => createHash("sha256").update(`device:${token}`).digest("hex");
 
 function goingCount(rideId) {
-  return db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going'").get(rideId).n;
+  return db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND riding = 1").get(rideId).n;
 }
 
 /** The lead is on the going list by default once the activity is published (they can still drop out). */
@@ -156,10 +172,26 @@ function getRideRow(where, value) {
 /** Who is going, in RSVP order. The current roster/account name wins over the name saved at RSVP time. */
 export function participants(rideId) {
   return db.prepare(`
-    SELECT rs.id, rs.user_id, rs.roster_id, COALESCE(u.name, ro.name, rs.participant_name) AS name, rs.join_point, rs.updated_at
+    SELECT rs.id, rs.user_id, rs.roster_id, COALESCE(u.name, ro.name, rs.participant_name) AS name, rs.join_point, rs.at_meet, rs.guests, rs.updated_at
     FROM ride_rsvps rs LEFT JOIN users u ON u.id = rs.user_id LEFT JOIN club_roster ro ON ro.id = rs.roster_id
-    WHERE rs.ride_id = ? AND rs.status = 'going' ORDER BY rs.updated_at, rs.rowid
+    WHERE rs.ride_id = ? AND rs.status = 'going' AND rs.riding = 1 ORDER BY rs.updated_at, rs.rowid
   `).all(rideId);
+}
+
+/** People coming straight to the meet-up place (not on the going list), in the order they joined. */
+export function directPeople(rideId) {
+  return db.prepare(`
+    SELECT rs.id, rs.user_id, rs.roster_id, COALESCE(u.name, ro.name, rs.participant_name) AS name, rs.guests, rs.updated_at
+    FROM ride_rsvps rs LEFT JOIN users u ON u.id = rs.user_id LEFT JOIN club_roster ro ON ro.id = rs.roster_id
+    WHERE rs.ride_id = ? AND rs.status = 'going' AND rs.riding = 0 ORDER BY rs.updated_at, rs.rowid
+  `).all(rideId);
+}
+
+/** Everyone expected at the meet-up place: the going list, the people with them, and those coming straight there. */
+export function meetSummary(ride, going = participants(ride.id), direct = directPeople(ride.id)) {
+  if (!ride.meet_point) return null;
+  const guests = going.reduce((n, p) => n + (p.at_meet ? p.guests : 0), 0) + direct.reduce((n, p) => n + p.guests, 0);
+  return { expected: going.length + direct.length + guests };
 }
 
 function findMyRsvp(ride, { userId, member, deviceHash }) {
@@ -192,6 +224,7 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
   const admin = !membership?.partner && isAdmin(membership);
   if (ride.status === "draft" && !admin) return null;
   const list = participants(ride.id);
+  const direct = ride.meet_point ? directPeople(ride.id) : [];
   const mine = findMyRsvp(ride, { userId, member: Boolean(membership), deviceHash });
   const started = new Date(ride.starts_at).getTime() <= Date.now();
   // Admins only: who was marked as a no-show here, and each person's no-shows over the last 90 days.
@@ -202,20 +235,25 @@ export function rideView(ride, { userId = null, deviceHash = null } = {}) {
     title: ride.title, category: ride.category || "other", starts_at: ride.starts_at, meeting_point: ride.meeting_point,
     map_url: ride.map_url, meeting_point_2: ride.meeting_point_2 || null, meeting_at_2: ride.meeting_point_2 ? ride.meeting_at_2 : null,
     map_url_2: ride.meeting_point_2 ? ride.map_url_2 : null,
+    meet: ride.meet_point ? {
+      point: ride.meet_point, at: ride.meet_at, map_url: ride.meet_map_url || null, open: meetOpen(ride), ...meetSummary(ride, list, direct),
+      direct: direct.map((p) => ({ ...(admin ? { id: p.id, kind: p.user_id ? "member" : p.roster_id ? "roster" : "guest" } : {}), name: p.name, guests: p.guests, is_you: Boolean(mine && mine.id === p.id) }))
+    } : null,
     destination: ride.destination || null, destination_map_url: ride.destination_map_url || null, distance_km: ride.distance_km, pace: ride.pace, notes: ride.notes,
     bike_type: ride.bike_type || null, ride_style: ride.ride_style || null, variant: ride.variant || null,
     poster_url: posterUrl(ride), ...(admin ? { poster_id: ride.poster_id || null } : {}),
     status: ride.status, cancel_reason: ride.status === "cancelled" ? ride.cancel_reason || null : null, capacity: ride.capacity, going_count: list.length,
     is_full: ride.capacity != null && list.length >= ride.capacity,
-    started, joining_open: ride.status === "published" && joiningOpen(ride), past: new Date(ride.starts_at).getTime() < Date.now() - PAST_AFTER_MS,
+    started, joining_open: ride.status === "published" && joiningOpen(ride), riding_open: ride.status === "published" && ridingOpen(ride), past: new Date(ride.starts_at).getTime() < Date.now() - PAST_AFTER_MS,
     organiser: ride.organiser_id ? { name: admin ? ride.organiser_name : shortName(ride.organiser_name) } : null,
     participants: list.map((p) => ({
       ...(admin ? { id: p.id, kind: p.user_id ? "member" : p.roster_id ? "roster" : "guest", no_show: marked.has(p.id), no_shows: counts.get(p.user_id || p.roster_id) || 0 } : {}),
       name: p.name,
       join_point: ride.meeting_point_2 ? p.join_point : 1,
+      guests: ride.meet_point && p.at_meet ? p.guests : 0,
       is_you: Boolean(mine && mine.id === p.id)
     })),
-    my_rsvp: mine?.status === "going" ? { id: mine.id, name: list.find((p) => p.id === mine.id)?.name || mine.participant_name, listed: Boolean(mine.user_id || mine.roster_id), join_point: ride.meeting_point_2 ? mine.join_point : 1 } : null,
+    my_rsvp: mine?.status === "going" ? { id: mine.id, name: list.find((p) => p.id === mine.id)?.name || mine.participant_name, listed: Boolean(mine.user_id || mine.roster_id), join_point: ride.meeting_point_2 ? mine.join_point : 1, riding: Boolean(mine.riding), at_meet: Boolean(ride.meet_point && mine.at_meet), guests: ride.meet_point && mine.at_meet ? mine.guests : 0 } : null,
     // known_as: this phone was checked as a club member before, so joining is one tap.
     viewer: { signed_in: Boolean(userId), member: Boolean(membership), admin, known_as: !membership && deviceHash ? knownAs(ride, deviceHash) : null },
     ...(admin ? { wa_group_jid: ride.wa_group_jid || null, wa_groups: rideGroups(ride), partners: partnersOf(ride.id) } : {})
@@ -235,9 +273,9 @@ export function listClubRides(clubId, userId, { when = "upcoming" } = {}) {
   const past = when === "past";
   return db.prepare(`
     SELECT r.id, r.share_code AS code, r.title, r.category, r.starts_at, r.meeting_point, r.meeting_point_2, r.distance_km, r.status, r.capacity,
-      (SELECT COUNT(*) FROM ride_rsvps rs WHERE rs.ride_id = r.id AND rs.status = 'going') AS going_count,
+      (SELECT COUNT(*) FROM ride_rsvps rs WHERE rs.ride_id = r.id AND rs.status = 'going' AND rs.riding = 1) AS going_count,
       (SELECT status FROM ride_rsvps rs WHERE rs.ride_id = r.id AND rs.user_id = ?) AS my_rsvp,
-      (SELECT COUNT(*) FROM ride_rsvps rs WHERE rs.ride_id = r.id AND rs.status = 'going' AND rs.no_show = 1) AS no_show_count
+      (SELECT COUNT(*) FROM ride_rsvps rs WHERE rs.ride_id = r.id AND rs.status = 'going' AND rs.riding = 1 AND rs.no_show = 1) AS no_show_count
     FROM rides r WHERE r.club_id = ? AND ${past ? "r.starts_at < ?" : "r.starts_at >= ?"} AND (r.status != 'draft' OR ?)
     ORDER BY r.starts_at ${past ? "DESC LIMIT 50" : ""}
   `).all(userId, clubId, cutoff, admin ? 1 : 0).map(({ no_show_count, ...r }) => ({
@@ -265,9 +303,10 @@ export function createRide(clubId, userId, input, { actorType = "user" } = {}) {
     ride.category = CATEGORIES.includes(input.category) ? input.category : "other";
     cyclingOnly(ride);
     checkMidway(ride);
+    checkMeet(ride);
     db.prepare(`
-      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, variant, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, poster_id, status, organiser_id, created_by, created_at, updated_at)
-      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @variant, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @poster_id, @status, @organiser_id, @created_by, @created_at, @updated_at)
+      INSERT INTO rides (id, club_id, share_code, title, category, bike_type, ride_style, variant, starts_at, meeting_point, map_url, meeting_point_2, meeting_at_2, map_url_2, meet_point, meet_at, meet_map_url, destination, destination_map_url, distance_km, pace, notes, capacity, wa_group_jid, poster_id, status, organiser_id, created_by, created_at, updated_at)
+      VALUES (@id, @club_id, @share_code, @title, @category, @bike_type, @ride_style, @variant, @starts_at, @meeting_point, @map_url, @meeting_point_2, @meeting_at_2, @map_url_2, @meet_point, @meet_at, @meet_map_url, @destination, @destination_map_url, @distance_km, @pace, @notes, @capacity, @wa_group_jid, @poster_id, @status, @organiser_id, @created_by, @created_at, @updated_at)
     `).run(ride);
     saveGroups(clubId, ride.id, groups);
     logActivity({ clubId, rideId: ride.id, actorType, actorId: userId, action: ride.status === "published" ? "created_published" : "created_draft" });
@@ -317,6 +356,10 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       const merged = checkMidway({ ...ride, ...changes });
       for (const k of ["meeting_point_2", "meeting_at_2", "map_url_2"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
     }
+    if (["starts_at", "meet_point", "meet_at", "meet_map_url"].some((k) => k in changes)) {
+      const merged = checkMeet({ ...ride, ...changes });
+      for (const k of ["meet_point", "meet_at", "meet_map_url"]) { if (merged[k] !== ride[k]) changes[k] = merged[k]; else delete changes[k]; }
+    }
     if (input.status && input.status !== ride.status) {
       if (input.status === "draft" && joined > 0) {
         throw new DomainError(409, `${joined} ${joined === 1 ? "person has" : "people have"} already joined. Cancel the activity instead of unpublishing it.`);
@@ -336,6 +379,11 @@ export function updateRide(clubId, rideId, input, actorId = null) {
     if (groupsChanged) saveGroups(clubId, rideId, groupPlan);
     // Midway point removed: everyone joins at the start.
     if ("meeting_point_2" in changes && !changes.meeting_point_2) db.prepare("UPDATE ride_rsvps SET join_point = 1 WHERE ride_id = ?").run(rideId);
+    // Meet-up place removed: family counts go, and people who were only coming straight there are dropped from the list.
+    if ("meet_point" in changes && !changes.meet_point) {
+      db.prepare("UPDATE ride_rsvps SET at_meet = 0, guests = 0 WHERE ride_id = ?").run(rideId);
+      db.prepare("UPDATE ride_rsvps SET status = 'cancelled' WHERE ride_id = ? AND riding = 0 AND status = 'going'").run(rideId);
+    }
     const updated = getRideRow("id", rideId);
 
     const fields = keys.filter((k) => k !== "status" && k !== "cancel_reason");
@@ -352,7 +400,7 @@ export function updateRide(clubId, rideId, input, actorId = null) {
       if (added.length) enqueueRideEvent(updated, "ride_published", ownTargets(updated, added));
       // Changes go to every group already posted in, partner clubs' groups included.
       const posted = rideTargets(updated).filter((t) => !(t.clubId === updated.club_id && added.includes(t.jid)));
-      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated", added.length ? posted : null);
+      if (["starts_at", "meeting_point", "meeting_point_2", "meeting_at_2", "meet_point", "meet_at", "destination_map_url"].some((k) => k in changes)) enqueueRideEvent(updated, "ride_updated", added.length ? posted : null);
       if ("capacity" in changes) enqueueRiderList(updated);
     }
     return updated;
@@ -386,12 +434,12 @@ export function getRideByCode(code) { return getRideRow("share_code", code); }
  * duplicate checks and the write run in one write transaction, so simultaneous
  * taps can't overfill or double-book.
  */
-export function setRsvp(code, { userId = null, deviceHash = null, status, name = null, phone = null, joinPoint = null }) {
+export function setRsvp(code, { userId = null, deviceHash = null, status, name = null, phone = null, joinPoint = null, riding, atMeet, guests }) {
   return db.transaction(() => {
     const ride = getRideRow("share_code", code);
     if (!ride || ride.status === "draft") throw new DomainError(404, "Activity not found.");
     if (ride.status === "cancelled") throw new DomainError(409, "This activity was cancelled.");
-    if (!joiningOpen(ride)) throw new DomainError(409, "This one has started. Joining is closed.");
+    if (!joiningOpen(ride)) throw new DomainError(409, ride.meet_point ? "Joining is closed." : "This one has started. Joining is closed.");
 
     const membership = anyMembership(ride, userId);
     if (!membership && !deviceHash && status === "going") throw new DomainError(400, "Your browser blocked cookies, so we can't save your RSVP. Allow cookies and try again.");
@@ -399,6 +447,21 @@ export function setRsvp(code, { userId = null, deviceHash = null, status, name =
     if (membership && row && row.user_id !== userId) row = null; // this phone's row is someone else's
     const now = nowIso();
     const view = () => rideView(ride, { userId, deviceHash });
+    // Meet-up choices. riding: on the going list (default), or coming straight to the meet-up place.
+    // atMeet: also at the meet-up place (family and friends come with a count). guests only count there.
+    const asked = riding !== undefined || atMeet !== undefined || guests !== undefined;
+    const wasRiding = row ? Boolean(row.riding) : true;
+    let nowRiding = riding === undefined ? wasRiding : Boolean(riding);
+    let nowAtMeet = atMeet === undefined ? Boolean(row?.at_meet) || !nowRiding : Boolean(atMeet);
+    if (!nowRiding) nowAtMeet = true;
+    if (nowAtMeet && !ride.meet_point) throw new DomainError(400, "There's no meet-up place on this one.");
+    let nowGuests = nowAtMeet ? Math.max(0, Math.min(20, Math.trunc(guests === undefined ? row?.guests || 0 : guests) || 0)) : 0;
+    if (status === "going") {
+      const already = row?.status === "going";
+      if (nowRiding && !ridingOpen(ride) && !(already && wasRiding)) throw new DomainError(409, "This one has started. Joining is closed.");
+      const sameMeet = already && Boolean(row.at_meet) === nowAtMeet && row.guests === nowGuests && Boolean(row.riding) === nowRiding;
+      if (nowAtMeet && !meetOpen(ride) && !sameMeet) throw new DomainError(409, "Joining is closed.");
+    }
 
     if (status === "cancelled") {
       if (!row || row.status !== "going") return view();
@@ -413,9 +476,12 @@ export function setRsvp(code, { userId = null, deviceHash = null, status, name =
     }
 
     // Already in, only changing where they join (no name sent): keep everything else, including their place on the list.
-    if (!membership && row?.status === "going" && !name && !phone && joinPoint) {
-      const point = ride.meeting_point_2 && joinPoint === 2 ? 2 : 1;
-      if (row.join_point !== point) { db.prepare("UPDATE ride_rsvps SET join_point = ? WHERE id = ?").run(point, row.id); enqueueRiderList(ride); }
+    if (!membership && row?.status === "going" && !name && !phone && (joinPoint || asked)) {
+      const point = joinPoint ? (ride.meeting_point_2 && joinPoint === 2 ? 2 : 1) : row.join_point;
+      if (row.join_point !== point || Boolean(row.riding) !== nowRiding || Boolean(row.at_meet) !== nowAtMeet || row.guests !== nowGuests) {
+        db.prepare("UPDATE ride_rsvps SET join_point = ?, riding = ?, at_meet = ?, guests = ? WHERE id = ?").run(point, nowRiding ? 1 : 0, nowAtMeet ? 1 : 0, nowGuests, row.id);
+        enqueueRiderList(ride);
+      }
       return view();
     }
 
@@ -444,24 +510,25 @@ export function setRsvp(code, { userId = null, deviceHash = null, status, name =
       }
     }
     const going = participants(ride.id);
-    if (going.some((p) => p.id !== row?.id && normName(p.name) === normName(displayName))) {
+    const everyone = [...going, ...directPeople(ride.id)];
+    if (everyone.some((p) => p.id !== row?.id && normName(p.name) === normName(displayName))) {
       throw new DomainError(409, who.user_id || who.roster_id ? taken : `Someone called ${displayName} is already on the list. Add your surname so people can tell you apart.`);
     }
 
     const wasGoing = row?.status === "going";
     // Where they join: the midway point only when there is one. Changing it keeps your place on the list.
     const point = ride.meeting_point_2 ? (joinPoint === 2 ? 2 : joinPoint === 1 ? 1 : (row?.join_point || 1)) : 1;
-    if (!wasGoing && ride.capacity != null && going.length >= ride.capacity) throw new DomainError(409, "This activity is full.");
+    if (nowRiding && !(wasGoing && wasRiding) && ride.capacity != null && going.length >= ride.capacity) throw new DomainError(409, "This activity is full.");
 
     if (row) {
-      if (wasGoing && row.user_id === who.user_id && row.roster_id === who.roster_id && row.participant_name === displayName && row.join_point === point) return view();
+      if (wasGoing && row.user_id === who.user_id && row.roster_id === who.roster_id && row.participant_name === displayName && row.join_point === point && Boolean(row.riding) === nowRiding && Boolean(row.at_meet) === nowAtMeet && row.guests === nowGuests) return view();
       // Re-joining moves you to the end of the list; changing your name does not.
-      db.prepare(`UPDATE ride_rsvps SET user_id = @user, roster_id = @roster, participant_name = @name, status = 'going', join_point = @point,
+      db.prepare(`UPDATE ride_rsvps SET user_id = @user, roster_id = @roster, participant_name = @name, status = 'going', join_point = @point, riding = @riding, at_meet = @atMeet, guests = @guests,
           device_hash = CASE WHEN @adopt THEN @device ELSE COALESCE(device_hash, @device) END, updated_at = CASE WHEN @rejoin THEN @now ELSE updated_at END WHERE id = @id`)
-        .run({ user: who.user_id, roster: who.roster_id, name: displayName, point, device: membership ? null : deviceHash, adopt: adopted && !membership ? 1 : 0, rejoin: wasGoing ? 0 : 1, now, id: row.id });
+        .run({ user: who.user_id, roster: who.roster_id, name: displayName, point, device: membership ? null : deviceHash, riding: nowRiding ? 1 : 0, atMeet: nowAtMeet ? 1 : 0, guests: nowGuests, adopt: adopted && !membership ? 1 : 0, rejoin: wasGoing ? 0 : 1, now, id: row.id });
     } else {
-      db.prepare("INSERT INTO ride_rsvps (id, ride_id, user_id, roster_id, participant_name, device_hash, status, join_point, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'going', ?, ?, ?)")
-        .run(randomUUID(), ride.id, who.user_id, who.roster_id, displayName, membership ? null : deviceHash, point, now, now);
+      db.prepare("INSERT INTO ride_rsvps (id, ride_id, user_id, roster_id, participant_name, device_hash, status, join_point, riding, at_meet, guests, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'going', ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), ride.id, who.user_id, who.roster_id, displayName, membership ? null : deviceHash, point, nowRiding ? 1 : 0, nowAtMeet ? 1 : 0, nowGuests, now, now);
     }
     if (!wasGoing) celebrateFirstJoin(ride, who.user_id, displayName);
     enqueueRiderList(ride);
@@ -483,6 +550,9 @@ const rideFields = {
   meeting_point_2: { type: ["string", "null"], maxLength: 200 },
   meeting_at_2: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
   map_url_2: { type: ["string", "null"], maxLength: 500, pattern: "^(https://.*)?$" },
+  meet_point: { type: ["string", "null"], maxLength: 200 },
+  meet_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
+  meet_map_url: { type: ["string", "null"], maxLength: 500, pattern: "^(https://.*)?$" },
   destination: { type: ["string", "null"], maxLength: 200 },
   destination_map_url: { type: ["string", "null"], maxLength: 500, pattern: "^(https://.*)?$" },
   distance_km: { type: ["number", "null"], minimum: 0, maximum: 1000 },
@@ -494,8 +564,8 @@ const rideFields = {
   poster_id: { type: ["string", "null"], pattern: "^[0-9a-fA-F-]{36}$" }
 };
 const blankToNull = (body) => {
-  for (const key of ["map_url", "map_url_2", "meeting_point_2", "destination", "destination_map_url", "pace", "notes"]) if (typeof body[key] === "string" && !body[key].trim()) body[key] = null;
-  for (const key of ["title", "meeting_point", "meeting_point_2", "destination", "pace", "notes"]) if (typeof body[key] === "string") body[key] = body[key].trim();
+  for (const key of ["map_url", "map_url_2", "meeting_point_2", "meet_point", "meet_map_url", "destination", "destination_map_url", "pace", "notes"]) if (typeof body[key] === "string" && !body[key].trim()) body[key] = null;
+  for (const key of ["title", "meeting_point", "meeting_point_2", "meet_point", "destination", "pace", "notes"]) if (typeof body[key] === "string") body[key] = body[key].trim();
   return body;
 };
 
@@ -654,7 +724,7 @@ export function registerRideRoutes(app, { requireClubRole, optionalUser, isProdu
     config: { rateLimit: { max: publicRateLimit, timeWindow: "10 minutes" } },
     schema: {
       params: codeParams,
-      body: { type: "object", properties: { status: { type: "string", enum: ["going", "cancelled"] }, name: { type: "string", maxLength: 80 }, phone: { type: "string", maxLength: 30 }, join_point: { type: "integer", enum: [1, 2] } }, required: ["status"] }
+      body: { type: "object", properties: { status: { type: "string", enum: ["going", "cancelled"] }, name: { type: "string", maxLength: 80 }, phone: { type: "string", maxLength: 30 }, join_point: { type: "integer", enum: [1, 2] }, riding: { type: "boolean" }, at_meet: { type: "boolean" }, guests: { type: "integer", minimum: 0, maximum: 20 } }, required: ["status"] }
     },
     preHandler: [optionalUser]
   }, async (request, reply) => {
@@ -663,7 +733,7 @@ export function registerRideRoutes(app, { requireClubRole, optionalUser, isProdu
       const membership = request.userId && ride ? anyMembership(ride, request.userId) : null;
       // Members act as themselves; everyone else needs this browser's device token.
       const deviceHash = membership ? deviceHashOf(request) : (request.body.status === "going" ? ensureDevice(request, reply) : deviceHashOf(request));
-      const result = setRsvp(request.params.code, { userId: request.userId, deviceHash, status: request.body.status, name: request.body.name, phone: request.body.phone, joinPoint: request.body.join_point });
+      const result = setRsvp(request.params.code, { userId: request.userId, deviceHash, status: request.body.status, name: request.body.name, phone: request.body.phone, joinPoint: request.body.join_point, riding: request.body.riding, atMeet: request.body.at_meet, guests: request.body.guests });
       if (request.body.status === "going" && ride) {
         const subject = membership ? `u:${request.userId}` : deviceHash ? `d:${deviceHash}` : null;
         if (subject) logStep(subject, ride.club_id, "m_joined");
