@@ -70,6 +70,8 @@ function details(ride) {
 const dayText = (iso) => new Date(iso).toLocaleDateString("en-GB", { timeZone: TZ(), weekday: "short", day: "numeric", month: "short" });
 const timeText = (iso) => new Date(iso).toLocaleTimeString("en-US", { timeZone: TZ(), hour: "numeric", minute: "2-digit" });
 /** "Xavier's · 5:45 AM": a meeting point with its time, used when there is a midway point. */
+/** "Bikers Barn · 8:00 AM": the place where family and friends meet the group. */
+export const meetLabel = (ride) => `${ride.meet_point} · ${timeText(ride.meet_at)}`;
 export const pointLabel = (ride, n) => n === 2 ? `${ride.meeting_point_2} · ${timeText(ride.meeting_at_2)}` : `${ride.meeting_point} · ${timeText(ride.starts_at)}`;
 
 function body(ride) {
@@ -80,6 +82,7 @@ function body(ride) {
   lines.push(...(ride.meeting_point_2
     ? [dayText(ride.starts_at), `📍 ${pointLabel(ride, 1)}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : []), `📍 ${pointLabel(ride, 2)}`, ...(ride.map_url_2 ? [`🗺️ ${ride.map_url_2}`] : [])]
     : [whenText(ride.starts_at), `📍 ${ride.meeting_point}`, ...(ride.map_url ? [`🗺️ ${ride.map_url}`] : [])]));
+  if (ride.meet_point && ride.meet_at) lines.push(`🎉 Family & friends: ${meetLabel(ride)}`, ...(ride.meet_map_url ? [`🗺️ ${ride.meet_map_url}`] : []));
   if (details(ride)) lines.push(details(ride));
   if (bikeLine(ride)) lines.push(bikeLine(ride));
   // The club organises; the admin who created it leads.
@@ -101,7 +104,7 @@ function going(ride, riders, previous) {
   const lines = [`*${count} going*${full ? " · FULL" : ""}`];
   const line = (r, i) => {
     const tags = [r.user_id && r.user_id === ride.organiser_id ? "(lead)" : null, previous && !before.has(r.id) ? "🆕" : null].filter(Boolean).join(" ");
-    return `${i}. ${shortName(r.name)}${tags ? ` ${tags}` : ""}`;
+    return `${i}. ${shortName(r.name)}${r.guests ? ` +${r.guests}` : ""}${tags ? ` ${tags}` : ""}`;
   };
   if (ride.meeting_point_2 && riders.length) {
     // Grouped by where people join, numbered straight through, so the lead knows who waits where.
@@ -113,6 +116,16 @@ function going(ride, riders, previous) {
     }
   } else riders.forEach((r, i) => lines.push(line(r, i + 1)));
   if (!riders.length) lines.push("No one yet.");
+  // The meet-up place: everyone expected there, and the people coming straight there.
+  const meet = ride.meet_point && ride.meet_at ? ride.meet_info : null;
+  if (meet) {
+    const seen = new Set((previous?.direct || []).map((d) => d.id));
+    lines.push("", `*${meetLabel(ride)} · ${meet.expected} expected*`);
+    if (meet.direct.length) {
+      lines.push("Coming straight there:");
+      meet.direct.forEach((d, i) => lines.push(`${i + 1}. ${shortName(d.name)}${d.guests ? ` +${d.guests}` : ""}${previous && previous.direct && !seen.has(d.id) ? " 🆕" : ""}`));
+    }
+  }
   const left = previous ? previous.filter((r) => !now.has(r.id)).map((r) => shortName(r.name)) : [];
   if (left.length) lines.push("", `Dropped out: ${left.join(", ")}`);
   return { lines, full };

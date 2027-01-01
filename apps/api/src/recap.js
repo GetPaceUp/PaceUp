@@ -9,12 +9,12 @@ import { getRideByCode } from "./rides.js";
 import { checkPoster } from "./posters.js";
 
 /** How many came: everyone on the going list, minus no-shows an admin marked. */
-export const cameCount = (rideId) => db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND no_show = 0").get(rideId).n;
+export const cameCount = (rideId) => db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND riding = 1 AND no_show = 0").get(rideId).n;
 
 /** Kilometres together, or null when it can't be known (no distance, or some people joined midway). */
 export function kmTogether(ride) {
   if (!ride.distance_km) return null;
-  if (ride.meeting_point_2 && db.prepare("SELECT 1 FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND no_show = 0 AND join_point = 2").get(ride.id)) return null;
+  if (ride.meeting_point_2 && db.prepare("SELECT 1 FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND riding = 1 AND no_show = 0 AND join_point = 2").get(ride.id)) return null;
   return Math.round(ride.distance_km * cameCount(ride.id) * 10) / 10;
 }
 
@@ -66,14 +66,15 @@ function fold(line) {
 
 /** The activity as a calendar file. point 2 = the midway meeting point. Two hours long: activities have no end time. */
 export function calendarFile(ride, point = 1) {
-  const mid = point === 2 && ride.meeting_point_2 && ride.meeting_at_2;
-  const start = mid ? ride.meeting_at_2 : ride.starts_at;
-  const map = mid ? ride.map_url_2 : ride.map_url;
+  const meet = point === 3 && ride.meet_point && ride.meet_at;
+  const mid = !meet && point === 2 && ride.meeting_point_2 && ride.meeting_at_2;
+  const start = meet ? ride.meet_at : mid ? ride.meeting_at_2 : ride.starts_at;
+  const map = meet ? ride.meet_map_url : mid ? ride.map_url_2 : ride.map_url;
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PaceUp//Activities//EN", "METHOD:PUBLISH", "BEGIN:VEVENT",
     `UID:${ride.share_code}@getpaceup.com`, `DTSTAMP:${stamp(ride.updated_at || new Date())}`,
     `DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start).getTime() + 2 * 60 * 60 * 1000)}`,
-    `SUMMARY:${esc(ride.title)}`, `LOCATION:${esc(mid ? ride.meeting_point_2 : ride.meeting_point)}`,
+    `SUMMARY:${esc(ride.title)}`, `LOCATION:${esc(meet ? ride.meet_point : mid ? ride.meeting_point_2 : ride.meeting_point)}`,
     `DESCRIPTION:${esc([ride.club_name, map, rideLink(ride)].filter(Boolean).join("\n"))}`, `URL:${rideLink(ride)}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(ride.title)}`, "TRIGGER:-PT1H", "END:VALARM",
     "END:VEVENT", "END:VCALENDAR"
@@ -96,7 +97,7 @@ export function registerRecapRoutes(app, { requireClubRole }) {
   });
   app.get("/api/r/:code/calendar.ics", {
     schema: { params: { type: "object", properties: { code: { type: "string", pattern: "^[A-Za-z0-9_-]{6,16}$" } }, required: ["code"] },
-      querystring: { type: "object", properties: { point: { type: "integer", enum: [1, 2] } } } }
+      querystring: { type: "object", properties: { point: { type: "integer", enum: [1, 2, 3] } } } }
   }, async (req, reply) => {
     const ride = getRideByCode(req.params.code);
     if (!ride || ride.status !== "published") return reply.code(404).send({ error: "Activity not found." });

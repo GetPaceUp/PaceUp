@@ -38,7 +38,7 @@ export function noShowCounts(clubId, now = Date.now()) {
   const rows = db.prepare(`
     SELECT COALESCE(rs.user_id, rs.roster_id) AS who, COUNT(*) AS n
     FROM ride_rsvps rs INNER JOIN rides r ON r.id = rs.ride_id
-    WHERE r.club_id = ? AND r.starts_at >= ? AND rs.no_show = 1 AND rs.status = 'going'
+    WHERE r.club_id = ? AND r.starts_at >= ? AND rs.no_show = 1 AND rs.status = 'going' AND rs.riding = 1
       AND COALESCE(rs.user_id, rs.roster_id) IS NOT NULL
     GROUP BY who
   `).all(clubId, since);
@@ -97,7 +97,7 @@ export function queueNoShowNudges(now = Date.now()) {
     db.transaction(() => {
       db.prepare("UPDATE rides SET absent_nudge_at = ? WHERE id = ?").run(iso(now), ride.id);
       if (new Date(ride.starts_at).getTime() < now - NUDGE_GIVE_UP_MS) return;
-      const others = db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND (user_id IS NULL OR user_id != ?)").get(ride.id, ride.organiser_id || "").n;
+      const others = db.prepare("SELECT COUNT(*) AS n FROM ride_rsvps WHERE ride_id = ? AND status = 'going' AND riding = 1 AND (user_id IS NULL OR user_id != ?)").get(ride.id, ride.organiser_id || "").n;
       if (!others) return;
       // Phone alert too, for a Lead who turned alerts on (works even without the club's WhatsApp).
       if (ride.organiser_id) queuePush(ride.organiser_id, { title: `Hope ${ride.title} went well 🙌`, body: "Anyone who didn't turn up? Tap to mark them.", url: `/r/${ride.share_code}?absent` });

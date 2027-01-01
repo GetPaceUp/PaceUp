@@ -8,7 +8,7 @@ import { db } from "../db.js";
 import { codeVersion } from "../version.js";
 import { loadAdapter } from "./adapter.js";
 import { HOURLY_CAP, LIST_RESERVE, MAX_ATTEMPTS, PAIRING_TIMEOUT_MS, memberGroups, clubGroups, isClubGroup, rideGroups, partnerGroups, SAME_GROUP } from "./outbox.js";
-import { participants, joiningOpen } from "../rides.js";
+import { participants, directPeople, meetSummary, joiningOpen } from "../rides.js";
 import { handleIncoming } from "./conversation.js";
 import { processGroupAdds } from "./group-adds.js";
 import { recordContacts, setGroupParticipants, syncRosterFromGroup, usableName } from "./contacts.js";
@@ -259,17 +259,20 @@ export class WhatsAppWorker {
     // Late joins and drop-outs in the hour after the start still repost the list.
     if (item.kind === "rider_list" ? !joiningOpen(ride) : new Date(ride.starts_at).getTime() <= Date.now()) return { skip: "joining closed" };
     // Stable key per person for the "new"/"dropped out" diff: user id, roster id, or the RSVP id for a guest.
-    const riders = participants(ride.id).map((p) => ({ id: p.user_id || p.roster_id || p.id, user_id: p.user_id, name: p.name, join_point: ride.meeting_point_2 ? p.join_point : 1 }));
+    const riders = participants(ride.id).map((p) => ({ id: p.user_id || p.roster_id || p.id, user_id: p.user_id, name: p.name, join_point: ride.meeting_point_2 ? p.join_point : 1, guests: ride.meet_point && p.at_meet ? p.guests : 0 }));
+    // People coming straight to the meet-up place, and how many are expected there in all.
+    const direct = ride.meet_point ? directPeople(ride.id).map((p) => ({ id: p.user_id || p.roster_id || p.id, name: p.name, guests: p.guests })) : [];
+    ride.meet_info = ride.meet_point ? { direct, expected: meetSummary(ride).expected } : null;
     // The group this post goes to: a list already posted in another group doesn't count as "posted" here.
-    const payload = JSON.stringify({ riders, group });
+    const payload = JSON.stringify({ riders, group, ...(ride.meet_point ? { direct } : {}) });
     // Every post carries the full details and the going list.
     if (item.kind === "ride_published") return { text: ridePublishedText(ride, riders), payload, ride };
     if (item.kind === "ride_updated") return { text: rideUpdatedText(ride, riders), payload, ride };
     const prevRow = db.prepare(`SELECT payload FROM outbox WHERE ride_id = @r AND kind IN ('rider_list', 'ride_published', 'ride_updated') AND status = 'sent' AND payload IS NOT NULL AND ${SAME_GROUP} ORDER BY sent_at DESC LIMIT 1`).get({ r: ride.id, c: item.club_id, g: group, p: ride.wa_group_jid || null });
     const prev = prevRow?.payload ? JSON.parse(prevRow.payload) : null;
-    const previous = prev ? prev.riders : null;
+    const previous = prev ? Object.assign(prev.riders.slice(), { direct: prev.direct || null }) : null;
     // A renamed person counts as a change, so the corrected name gets posted.
-    if (previous && (prev.group ?? null) === group && previous.length === riders.length && previous.every((r, i) => r.id === riders[i].id && (r.join_point || 1) === riders[i].join_point && shortName(r.name) === shortName(riders[i].name))) return { skip: "list unchanged since last post" };
+    if (previous && (prev.group ?? null) === group && previous.length === riders.length && previous.every((r, i) => r.id === riders[i].id && (r.join_point || 1) === riders[i].join_point && (r.guests || 0) === riders[i].guests && shortName(r.name) === shortName(riders[i].name)) && JSON.stringify(prev.direct || []) === JSON.stringify(ride.meet_point ? direct : [])) return { skip: "list unchanged since last post" };
     return { text: riderListText(ride, riders, previous), payload, ride };
   }
 
