@@ -91,3 +91,26 @@ test("the webhook needs Meta's verify token and a valid signature", async () => 
   assert.equal((await post("sha256=" + "0".repeat(64))).statusCode, 403);
   assert.equal((await post("sha256=" + createHmac("sha256", "appsecret").update(body).digest("hex"))).statusCode, 200);
 });
+
+test("Echo can forward with a shared secret instead, and no app secret is needed", async () => {
+  process.env.META_FORWARD_SECRET = "echo-shared-secret";
+  const body = JSON.stringify({ entry: [] });
+  const post = (auth) => app.inject({ method: "POST", url: "/api/meta/webhook", payload: body, headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) } });
+  assert.equal((await post("Bearer wrong")).statusCode, 403);
+  assert.equal((await post("Bearer echo-shared-secret")).statusCode, 200);
+  delete process.env.META_WA_APP_SECRET; delete process.env.META_WA_VERIFY_TOKEN;
+  assert.equal((await post("Bearer echo-shared-secret")).statusCode, 200);
+  assert.equal((await call("GET", "/api/auth/otp/config")).json().meta, true);
+});
+
+test("replies go through Echo when its send URL is set", async () => {
+  process.env.ECHO_SEND_URL = "https://echo.test/send"; process.env.ECHO_API_KEY = "k";
+  const { sendMetaText } = await import("../src/meta-signin.js");
+  let seen;
+  const ok = await sendMetaText("919800000000", "hi", { fetchImpl: async (url, init) => { seen = { url, init }; return { ok: true }; } });
+  assert.equal(ok, true);
+  assert.equal(seen.url, "https://echo.test/send");
+  assert.equal(seen.init.headers["X-PaceUp-Key"], "k");
+  assert.deepEqual(JSON.parse(seen.init.body), { channel: "whatsapp", to: "919800000000", text: "hi", source: "paceup-signin" });
+  delete process.env.ECHO_SEND_URL; delete process.env.ECHO_API_KEY;
+});

@@ -5,7 +5,9 @@
 // back as a plain reply inside the 24-hour window (no template needed). The browser never learns the phone
 // or the code: it types the code it sees in WhatsApp, so a link someone else sends you can't sign them in as you.
 //
-// Off unless META_WA_PHONE_ID, META_WA_TOKEN, META_WA_APP_SECRET, META_WA_VERIFY_TOKEN and META_WA_NUMBER are set.
+// Echo (the F&P communication hub) owns Meta's webhook for this number and forwards LOGIN messages here:
+// the same JSON body, with "Authorization: Bearer <META_FORWARD_SECRET>" (or Meta's own signature header untouched).
+// Off unless META_WA_PHONE_ID, META_WA_TOKEN, META_WA_NUMBER and (META_FORWARD_SECRET or META_WA_APP_SECRET) are set.
 // If Meta fails to send, the code goes out through the PaceUp Admin's linked number instead (otp.js).
 import { randomBytes, createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { db, DomainError } from "./db.js";
@@ -17,7 +19,9 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const hashToken = (t) => createHash("sha256").update(`wa-login:${String(t).toUpperCase()}`).digest("hex");
 const env = (k) => process.env[k] || "";
 
-export const metaEnabled = () => Boolean(env("META_WA_PHONE_ID") && env("META_WA_TOKEN") && env("META_WA_APP_SECRET") && env("META_WA_VERIFY_TOKEN") && env("META_WA_NUMBER"));
+// Replies go out through Echo when ECHO_SEND_URL is set, else straight to Meta's Graph API.
+const canSend = () => Boolean(env("ECHO_SEND_URL") && env("ECHO_API_KEY")) || Boolean(env("META_WA_PHONE_ID") && env("META_WA_TOKEN"));
+export const metaEnabled = () => Boolean(canSend() && env("META_WA_NUMBER") && (env("META_FORWARD_SECRET") || env("META_WA_APP_SECRET")));
 
 function newToken() {
   const bytes = randomBytes(8);
@@ -47,9 +51,19 @@ export function loginTokenStatus(token) {
   return row.phone ? { state: "sent", phone_tail: row.phone.slice(-5) } : { state: "waiting" };
 }
 
-/** Sends a free-form WhatsApp text from PaceUp's number. Resolves true when Meta accepted it. */
+/** Sends a free-form WhatsApp text from PaceUp's number. Resolves true when Echo or Meta accepted it. */
 export async function sendMetaText(to, body, { fetchImpl = fetch } = {}) {
   try {
+    if (env("ECHO_SEND_URL") && env("ECHO_API_KEY")) {
+      const res = await fetchImpl(env("ECHO_SEND_URL"), {
+        method: "POST",
+        headers: { "X-PaceUp-Key": env("ECHO_API_KEY"), "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: "whatsapp", to, text: body, source: "paceup-signin" }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!res.ok) { console.error(`Echo send failed ${res.status}: ${(await res.text()).slice(0, 300)}`); return false; }
+      return true;
+    }
     const res = await fetchImpl(`https://graph.facebook.com/${env("META_WA_API_VERSION") || "v23.0"}/${env("META_WA_PHONE_ID")}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${env("META_WA_TOKEN")}`, "Content-Type": "application/json" },
@@ -95,6 +109,14 @@ export async function handleIncoming(from, text, { send = sendMetaText } = {}) {
   await reply(from, `*${issued.code}* is your PaceUp code. It expires in 5 minutes. Never share it with anyone.`, send);
 }
 
+/** Echo's shared secret, compared in constant time. */
+export function validForwardSecret(header) {
+  const secret = env("META_FORWARD_SECRET");
+  if (!secret || typeof header !== "string" || !header.startsWith("Bearer ")) return false;
+  const a = createHash("sha256").update(header.slice(7)).digest(), b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
 /** Meta signs every webhook with the app secret: HMAC-SHA256 of the raw body, as "sha256=<hex>". */
 export function validSignature(rawBody, header) {
   const secret = env("META_WA_APP_SECRET");
@@ -128,11 +150,11 @@ export function registerMetaSigninRoutes(app, { limit }) {
     });
     scope.get("/api/meta/webhook", async (req, reply) => {
       const q = req.query || {};
-      if (metaEnabled() && q["hub.mode"] === "subscribe" && q["hub.verify_token"] === env("META_WA_VERIFY_TOKEN")) return reply.type("text/plain").send(String(q["hub.challenge"] ?? ""));
+      if (metaEnabled() && env("META_WA_VERIFY_TOKEN") && q["hub.mode"] === "subscribe" && q["hub.verify_token"] === env("META_WA_VERIFY_TOKEN")) return reply.type("text/plain").send(String(q["hub.challenge"] ?? ""));
       return reply.code(403).send({ error: "Forbidden." });
     });
     scope.post("/api/meta/webhook", async (req, reply) => {
-      if (!metaEnabled() || !validSignature(req.rawBody, req.headers["x-hub-signature-256"])) return reply.code(403).send({ error: "Forbidden." });
+      if (!metaEnabled() || !(validForwardSecret(req.headers.authorization) || validSignature(req.rawBody, req.headers["x-hub-signature-256"]))) return reply.code(403).send({ error: "Forbidden." });
       for (const entry of req.body?.entry ?? []) for (const change of entry.changes ?? []) {
         for (const m of change.value?.messages ?? []) {
           if (m.type !== "text") continue;
