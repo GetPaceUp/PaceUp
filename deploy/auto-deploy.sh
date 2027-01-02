@@ -37,6 +37,17 @@ healthy() {
 }
 # Repo-owned server settings (Caddyfile, link address): see deploy/server-config.sh. Cheap no-op when unchanged.
 server_config() { [ -x "$APP/deploy/server-config.sh" ] && APP="$APP" RUN_AS="$RUN_AS" SYSTEMCTL="$SYSTEMCTL" "$APP/deploy/server-config.sh"; return 0; }
+# Nightly DB copy to Google Drive. Tried every 30 min; the script itself does nothing if a copy reached Drive in the last 20 h,
+# so a missed or failed night is retried by itself. Logs: journalctl -u paceup-deploy | grep drive-backup
+drive_backup() {
+  local stamp="$STATE_DIR/drive-backup-tried"
+  [ -x "$APP/deploy/drive-backup.cjs" ] || [ -f "$APP/deploy/drive-backup.cjs" ] || return 0
+  [ -f "$STATE_DIR/drive-backup-auth.json" ] || return 0
+  [ -n "$(find "$stamp" -mmin -30 2>/dev/null)" ] && return 0
+  touch "$stamp" 2>/dev/null || true
+  (cd "$APP" && STATE_DIR="$STATE_DIR" run node deploy/drive-backup.cjs run) 2>&1 | sed 's/^/[paceup-deploy] /' || true
+  return 0
+}
 restart_all() { "$SYSTEMCTL" restart paceup-api && sleep 3 && "$SYSTEMCTL" restart paceup-whatsapp; }
 build() { # $1 = old sha, $2 = new sha (npm ci only when the lockfile changed)
   if [ -n "$(cd "$APP" && run git diff --name-only "$1" "$2" -- package-lock.json)" ]; then (cd "$APP" && run npm ci) || return 1; fi
@@ -48,6 +59,7 @@ main() {
   [ -e "$PAUSE_FILE" ] && exit 0
   cd "$APP" || exit 0
   [ -x "$APP/deploy/disk-care.sh" ] && APP="$APP" RUN_AS="$RUN_AS" STATE_DIR="$STATE_DIR" "$APP/deploy/disk-care.sh"   # hourly housekeeping, see the file
+  drive_backup   # off-server copy to Google Drive, see deploy/drive-backup.cjs
   run git fetch -q origin live || { log "fetch failed, will retry"; exit 0; }
   local cur new short failed_file
   cur=$(run git rev-parse HEAD); new=$(run git rev-parse origin/live)

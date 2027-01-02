@@ -36,3 +36,11 @@ test("WhatsApp watch: quiet when all is well, plain-English lines when not", () 
   assert.match(p[1], /for 9 days/);
   assert.match(p[2], /link the number again/);
 });
+
+test("Backup watch: quiet when Drive is current or the server predates it, loud when not connected or stale", () => {
+  const w = { worker_seen_s: 3, whatsapp: { down: [] } };
+  assert.equal(problems({ ...w, drive_backup: { connected: true, age_hours: 5, error: null } }), null);
+  assert.match(problems({ ...w, drive_backup: { connected: false, age_hours: null } })[0], /not connected/);
+  assert.match(problems({ ...w, drive_backup: { connected: true, age_hours: 30, error: "Drive PUT 500" } })[0], /for 30 hours.*Drive PUT 500/);
+  assert.match(problems({ ...w, drive_backup: { connected: true, age_hours: null } })[0], /yet/);
+});

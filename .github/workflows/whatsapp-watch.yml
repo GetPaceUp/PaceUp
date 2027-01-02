@@ -1,7 +1,7 @@
 name: WhatsApp watch
 
 # Every hour: read getpaceup.com/health. If a club's WhatsApp number is down (or the WhatsApp service or the
-# site is), open one issue assigned to Boss, so GitHub notifies him; keep it updated while the problem lasts;
+# site is), or no backup has reached Google Drive for 26 hours, open one issue assigned to Boss, so GitHub notifies him; keep it updated while the problem lasts;
 # close it when everything is back. Runs on GitHub, so it works even when the broken number is the alert sender.
 on:
   schedule:
@@ -20,7 +20,7 @@ jobs:
       contents: read
     env:
       GH_TOKEN: ${{ github.token }}
-      TITLE: "PaceUp WhatsApp is down for a club"
+      TITLE: "PaceUp server needs attention"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,5 +36,5 @@ jobs:
             if [ -n "$open" ]; then gh issue edit "$open" --body-file "$RUNNER_TEMP/problem.md"
             else gh issue create --title "$TITLE" --assignee feetandpedals --body-file "$RUNNER_TEMP/problem.md"; fi
           elif [ -n "$open" ]; then
-            gh issue close "$open" --comment "All WhatsApp numbers are connected again."
+            gh issue close "$open" --comment "Everything is back to normal."
           fi
